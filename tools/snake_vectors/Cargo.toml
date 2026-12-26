@@ -1,0 +1,17 @@
+# Writes reference data for tests/snake_ai_parity.cpp from the Rust engine:
+#   cargo run --release -- <positions> <seed> <max depth> > ../../tests/snake_ai_vectors.txt
+# The committed vectors use: 400 1 9. Move `rev` forward to check against a newer engine.
+[package]
+name = "snake-vectors"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+snake-ai = { git = "https://github.com/marginal23326/strongsnake.git", rev = "2932b60cbaac25c73645c2e38b7b122dd78b374a" }
+snake-domain = { git = "https://github.com/marginal23326/strongsnake.git", rev = "2932b60cbaac25c73645c2e38b7b122dd78b374a" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[workspace]

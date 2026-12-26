@@ -24,7 +24,8 @@ constexpr Entry kEntries[] = {
      "ECHO_HIGHSCORE"},
     {ScreenId::OrbitHop, "Orbit Hop", "Slingshot to the stars", theme::kOrbitHop,
      "ORBIT_HIGHSCORE"},
-    {ScreenId::Snake, "Neon Snake", "Outlast the rival snake", theme::kSnake, "SNAKE_HIGHSCORE"},
+    // Snake keeps a best per setup, so it has no single number to show here.
+    {ScreenId::Snake, "Neon Snake", "Outlast the rival snake", theme::kSnake, nullptr},
 };
 
 // Small animated illustrations, drawn in a 340 x 320 box centred on (0, 0).
@@ -129,8 +130,10 @@ void HubScreen::drawCard(Renderer& r, int index) {
     r.text(TextStyle::Heading, entry.name, card.x + 32, card.y + 414, theme::kText);
     r.text(TextStyle::Caption, entry.tagline, card.x + 32, card.y + 462, theme::kTextDim);
     char text[32];
-    std::snprintf(text, sizeof(text), "Best %d", app_.save().get(entry.bestKey));
-    r.text(TextStyle::Body, text, card.x + 32, card.y + 520, entry.accent);
+    if (entry.bestKey) {
+        std::snprintf(text, sizeof(text), "Best %d", app_.save().get(entry.bestKey));
+        r.text(TextStyle::Body, text, card.x + 32, card.y + 520, entry.accent);
+    }
 
     if (focus > 0.01f) {
         r.roundRectOutline(card, theme::kRadius, 6.0f, entry.accent.alpha(focus));
@@ -149,7 +152,7 @@ void HubScreen::draw(Renderer& r) {
     drawCard(r, selected_);  // on top, since it grows
 
     const char* labels[2] = {app_.soundEnabled() ? "Sound  On" : "Sound  Off",
-                             app_.fpsEnabled() ? "FPS counter  On" : "FPS counter  Off"};
+                             app_.fpsEnabled() ? "Stats  On" : "Stats  Off"};
     for (int i = 0; i < 2; ++i) {
         const Rect chip{kLeft + i * 340.0f, 864.0f, 320.0f, 72.0f};
         const bool focused = onSettings_ && setting_ == i;

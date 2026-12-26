@@ -1,5 +1,7 @@
 #include "games/snake/snake_game.h"
 
+#include <algorithm>
+
 #include "games/snake/snake_maps.h"
 
 namespace snake {
@@ -14,36 +16,55 @@ bool occupied(const Board& board, Cell cell) {
     return false;
 }
 
-bool addFood(Board& board, Rng& rng) {
-    Cell free[kCells];
+void addFood(Board& board, Rng& rng) {
+    int open[kCells];
     int count = 0;
-    for (int y = 0; y < kBoardSize; ++y) {
-        for (int x = 0; x < kBoardSize; ++x) {
-            const Cell c{static_cast<int8_t>(x), static_cast<int8_t>(y)};
-            if (!board.walls[c.index()] && !board.food[c.index()] && !occupied(board, c)) {
-                free[count++] = c;
-            }
-        }
+    for (int i = 0; i < kCells; ++i) {
+        const Cell c{static_cast<int8_t>(i % kBoardSize), static_cast<int8_t>(i / kBoardSize)};
+        if (!board.walls[i] && !board.food[i] && !occupied(board, c)) open[count++] = i;
     }
-    if (count == 0) return false;
-    board.food[free[rng.below(count)].index()] = true;
+    if (count == 0) return;
+    board.food[open[rng.below(count)]] = true;
     ++board.foodCount;
-    return true;
 }
 
-void spawnSnake(Snake& s, Cell head, Dir dir) {
-    s = Snake{};
+void spawnFood(Board& board, Rng& rng) {
+    if (board.foodCount < kMinFood) {
+        for (int i = board.foodCount; i < kMinFood; ++i) addFood(board, rng);
+    } else if (100 - rng.below(100) < kFoodSpawnChance) {
+        addFood(board, rng);
+    }
+}
+
+template <typename T>
+void shuffle(T* items, int count, Rng& rng) {
+    for (int i = count - 1; i > 0; --i) std::swap(items[i], items[rng.below(i + 1)]);
+}
+
+// Both snakes start on corners, or both on edge midpoints.
+void placeSnakes(Board& board, Rng& rng) {
+    constexpr int8_t lo = 1, mid = (kBoardSize - 1) / 2, hi = kBoardSize - 2;
+    Cell corners[4] = {{lo, lo}, {lo, hi}, {hi, lo}, {hi, hi}};
+    Cell edges[4] = {{lo, mid}, {mid, lo}, {mid, hi}, {hi, mid}};
+    shuffle(corners, 4, rng);
+    shuffle(edges, 4, rng);
+    const Cell* starts = rng.below(2) == 0 ? corners : edges;
+
+    for (int i = 0; i < 2; ++i) {
+        Snake& s = board.snakes[i];
+        s = Snake{};
+        s.length = Snake::kStartLength;
+        for (int k = 0; k < s.length; ++k) s.body[k] = starts[i];
+        s.previousTail = starts[i];
+        // Head for the middle until told otherwise.
+        const Cell c = starts[i];
+        s.dir = c.y != mid ? (c.y < mid ? Dir::Up : Dir::Down) : (c.x < mid ? Dir::Right : Dir::Left);
+    }
+}
+
+void move(const Board& board, Snake& s, Dir dir) {
     s.dir = dir;
-    s.length = Snake::kStartLength;
-    const Dir back = static_cast<Dir>((static_cast<int>(dir) + 2) & 3);
-    Cell cell = head;
-    for (int i = 0; i < s.length; ++i, cell = cell.step(back)) s.body[i] = cell;
-    s.previousTail = cell;
-}
-
-void move(const Board& board, Snake& s, Dir requested) {
-    if (!isReverse(s.dir, requested)) s.dir = requested;
-    const Cell next = s.head().step(s.dir);
+    const Cell next = s.head().step(dir);
     s.grew = next.inside() && board.food[next.index()];
     s.previousTail = s.body[s.length - 1];
     if (s.grew && s.length < kCells) ++s.length;
@@ -64,9 +85,8 @@ bool bodyContains(const Snake& s, Cell cell) {
 void reset(Board& board, int map, Rng& rng) {
     board = Board{};
     loadMap(map, board.walls);
-    spawnSnake(board.snakes[0], {1, 7}, Dir::Up);
-    spawnSnake(board.snakes[1], {9, 3}, Dir::Down);
-    while (board.foodCount < kMinFood && addFood(board, rng)) {}
+    placeSnakes(board, rng);
+    for (int i = 0; i < kInitialFood; ++i) addFood(board, rng);
 }
 
 Outcome step(Board& board, Dir first, Dir second, Rng& rng) {
@@ -80,9 +100,8 @@ Outcome step(Board& board, Dir first, Dir second, Rng& rng) {
         const Snake& me = board.snakes[i];
         const Snake& other = board.snakes[1 - i];
         const Cell head = me.head();
-        dead[i] = !head.inside() || board.walls[head.index()] || me.health <= 0 ||
-                  bodyContains(me, head) || bodyContains(other, head) ||
-                  (head == other.head() && me.length <= other.length);
+        dead[i] = !head.inside() || board.walls[head.index()] || me.health <= 0 || bodyContains(me, head) ||
+                  bodyContains(other, head) || (head == other.head() && me.length <= other.length);
     }
 
     for (const Snake& s : board.snakes) {
@@ -98,11 +117,7 @@ Outcome step(Board& board, Dir first, Dir second, Rng& rng) {
     if (dead[0]) return Outcome::SecondWins;
     if (dead[1]) return Outcome::FirstWins;
 
-    if (board.foodCount < kMinFood) {
-        while (board.foodCount < kMinFood && addFood(board, rng)) {}
-    } else if (rng.chance(kExtraFoodChance)) {
-        addFood(board, rng);
-    }
+    spawnFood(board, rng);
     return Outcome::Running;
 }
 

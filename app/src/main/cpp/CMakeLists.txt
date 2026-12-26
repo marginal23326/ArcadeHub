@@ -20,7 +20,10 @@ set(ARCADEHUB_CORE_SOURCES
     games/echo_runner/echo_runner_screen.cpp
     games/orbit_hop/orbit_hop_game.cpp
     games/orbit_hop/orbit_hop_screen.cpp
-    games/snake/snake_ai.cpp
+    games/snake/ai/engine.cpp
+    games/snake/ai/eval.cpp
+    games/snake/ai/search.cpp
+    games/snake/ai_player.cpp
     games/snake/snake_game.cpp
     games/snake/snake_maps.cpp
     games/snake/snake_screen.cpp
@@ -35,10 +38,14 @@ add_library(arcadehub SHARED
 
 target_include_directories(arcadehub PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(arcadehub PRIVATE
-    -O3 -ffast-math -fno-exceptions -fno-rtti
+    # No fast-math or fused multiply-add: the bot's scores must match its reference.
+    -O3 -ffp-contract=off -fno-exceptions -fno-rtti
     -fvisibility=hidden -ffunction-sections -fdata-sections
     -flto=thin -Wall -Wextra
 )
+if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    target_compile_options(arcadehub PRIVATE -mfpu=neon -mtune=cortex-a53)
+endif()
 # LTO is set by flag: CMake 3.22's INTERPROCEDURAL_OPTIMIZATION asks for the gold
 # linker, which current NDKs no longer ship.
 target_link_options(arcadehub PRIVATE

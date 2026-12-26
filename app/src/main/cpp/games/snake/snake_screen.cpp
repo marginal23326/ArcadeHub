@@ -3,7 +3,6 @@
 #include <cmath>
 #include <cstdio>
 
-#include "games/snake/snake_ai.h"
 #include "games/snake/snake_maps.h"
 
 namespace {
@@ -23,9 +22,13 @@ struct Speed {
 constexpr Speed kSpeeds[3] = {{"Relaxed", 0.45f}, {"Quick", 0.32f}, {"Fast", 0.22f}};
 
 constexpr float kReplayStep = 0.45f;
+constexpr float kCountStep = 0.7f;  // per number of the 3-2-1 before the first turn
+constexpr float kFirstTurn = 3.0f * kCountStep;
+constexpr float kThinkMargin = 0.02f;  // about a frame, to pick up the bot's answer in time
 
+// The rules count y upwards; the screen counts downwards.
 Vec2 cellCenter(Vec2 origin, float cell, Cell c) {
-    return {origin.x + (c.x + 0.5f) * cell, origin.y + (c.y + 0.5f) * cell};
+    return {origin.x + (c.x + 0.5f) * cell, origin.y + (kBoardSize - 0.5f - c.y) * cell};
 }
 
 }  // namespace
@@ -40,9 +43,12 @@ SnakeScreen::SnakeScreen(App& app) : GameScreen(app, "Neon Snake", theme::kSnake
 }
 
 void SnakeScreen::showReady() {
+    ai_.cancel();
+    recordKey(bestKey_, "BEST");
     snake::reset(board_, map_, app_.rng());
     particles_.clear();
     historyCount_ = historyNext_ = 0;
+    bot_[0] = bot_[1] = {};
     outcome_ = Outcome::Running;
     elapsed_ = shake_ = 0.0f;
 }
@@ -51,7 +57,18 @@ void SnakeScreen::start() {
     showReady();
     queuedCount_ = 0;
     delay_ = kSpeeds[speed_].delay;
+    turnTime_ = kFirstTurn;
     remember();
+    think();
+}
+
+// Level n is search depth n (n full turns), cut short if the turn would run out.
+void SnakeScreen::think() {
+    snake::ai::Limits limits;
+    limits.maxDepth = level_;
+    const float budget = (turnTime_ - elapsed_ - kThinkMargin) / (botsOnly_ ? 2.0f : 1.0f);
+    limits.moveTimeMs = std::max(5, static_cast<int>(budget * 1000.0f));
+    ai_.request(board_, botsOnly_, true, limits);
 }
 
 int SnakeScreen::score() const {
@@ -63,10 +80,14 @@ const char* SnakeScreen::name(int side) const {
     return side == 0 ? "You" : "Bot";
 }
 
-// Win/loss records are per level, with the same keys as version 1.x.
+// Records belong to one setup: map, speed and level. Only games against the bot count.
+void SnakeScreen::recordKey(char (&key)[64], const char* kind) const {
+    std::snprintf(key, sizeof(key), "SNAKE_M%d_S%d_L%d_%s", map_, speed_, level_, kind);
+}
+
 int SnakeScreen::record(const char* kind) const {
-    char key[32];
-    std::snprintf(key, sizeof(key), "SNAKE_L%d_%s", level_, kind);
+    char key[64];
+    recordKey(key, kind);
     return app_.save().get(key);
 }
 
@@ -108,9 +129,15 @@ void SnakeScreen::playKey(Key key, bool down) {
         case Key::Right: dir = Dir::Right; break;
         default: return;
     }
+    if (board_.turn == 0) {
+        // Still counting down: the last press picks the first move, shown by the eyes.
+        board_.snakes[0].dir = dir;
+        return;
+    }
     // Up to two turns can be buffered, so quick corner inputs are not lost.
-    const Dir last = queuedCount_ > 0 ? queued_[queuedCount_ - 1] : board_.snakes[0].dir;
-    if (dir == last || isReverse(dir, last) || queuedCount_ >= 2) return;
+    const Snake& you = board_.snakes[0];
+    const Dir last = queuedCount_ > 0 ? queued_[queuedCount_ - 1] : you.dir;
+    if (queuedCount_ >= 2 || dir == last || isReverse(dir, last)) return;
     queued_[queuedCount_++] = dir;
 }
 
@@ -123,15 +150,14 @@ void SnakeScreen::remember() {
 void SnakeScreen::takeTurn() {
     Dir first = board_.snakes[0].dir;
     if (botsOnly_) {
-        first = snake::chooseMove(board_, 0, level_);
+        first = bot_[0].move;
     } else if (queuedCount_ > 0) {
         first = queued_[0];
         queued_[0] = queued_[1];
         --queuedCount_;
     }
-    const Dir second = snake::chooseMove(board_, 1, level_);
 
-    outcome_ = snake::step(board_, first, second, app_.rng());
+    outcome_ = snake::step(board_, first, bot_[1].move, app_.rng());
     remember();
 
     for (int i = 0; i < 2; ++i) {
@@ -150,10 +176,11 @@ void SnakeScreen::takeTurn() {
     }
 
     if (outcome_ == Outcome::Running) return;
-    if (!botsOnly_ && outcome_ != Outcome::Draw) {
-        char key[32];
-        std::snprintf(key, sizeof(key), "SNAKE_L%d_%s", level_,
-                      outcome_ == Outcome::FirstWins ? "WINS" : "LOSSES");
+    if (!botsOnly_) {
+        char key[64];
+        recordKey(key, outcome_ == Outcome::FirstWins    ? "WINS"
+                       : outcome_ == Outcome::SecondWins ? "LOSSES"
+                                                         : "DRAWS");
         app_.save().set(key, app_.save().get(key) + 1);
     }
     replayTime_ = 0.0f;
@@ -170,10 +197,11 @@ void SnakeScreen::tick(float dt) {
     }
     if (phase_ != Phase::Playing) return;
     elapsed_ += dt;
-    if (elapsed_ >= delay_) {
-        elapsed_ = std::min(elapsed_ - delay_, delay_);
-        takeTurn();
-    }
+    if (elapsed_ < turnTime_ || !ai_.poll(bot_)) return;
+    elapsed_ = std::min(elapsed_ - turnTime_, delay_ * 0.25f);
+    turnTime_ = delay_;
+    takeTurn();
+    if (phase_ == Phase::Playing) think();
 }
 
 // The body is a path through cell centres. Between turns the head slides into
@@ -201,10 +229,8 @@ void SnakeScreen::drawSnake(Renderer& r, const Snake& s, int side, Vec2 origin, 
     }
 
     const Vec2 head = path[0];
-    const Cell ahead = s.body[0];
-    const Cell behind = s.body[1];
-    const Vec2 forward = normalize({static_cast<float>(ahead.x - behind.x),
-                                    static_cast<float>(ahead.y - behind.y)});
+    const Cell facing = Cell{}.step(s.dir);
+    const Vec2 forward{static_cast<float>(facing.x), static_cast<float>(-facing.y)};
     const Vec2 across{-forward.y, forward.x};
     r.circle(head, cell * 0.40f, color);
     for (float sign : {-1.0f, 1.0f}) {
@@ -220,7 +246,7 @@ void SnakeScreen::drawBoard(Renderer& r, const Board& board, Vec2 origin, float 
     r.roundRect({origin.x - 10, origin.y - 10, size + 20, size + 20}, 26.0f, theme::kSurface);
     for (int y = 0; y < kBoardSize; ++y) {
         for (int x = 0; x < kBoardSize; ++x) {
-            const Rect square{origin.x + x * cell, origin.y + y * cell, cell, cell};
+            const Rect square{origin.x + x * cell, origin.y + (kBoardSize - 1 - y) * cell, cell, cell};
             if ((x + y) % 2 == 0) r.rect(square, theme::kText.alpha(0.025f));
             const int index = y * kBoardSize + x;
             if (board.walls[index]) {
@@ -263,7 +289,7 @@ void SnakeScreen::drawWorld(Renderer& r) {
     } else {
         const float progress = phase_ == Phase::Over ? 1.0f
                                : board_.turn == 0    ? 1.0f
-                                                     : saturate(elapsed_ / delay_);
+                                                     : saturate(elapsed_ / turnTime_);
         drawBoard(r, board_, kBoardOrigin, kCell, progress);
     }
     particles_.draw(r);
@@ -290,11 +316,40 @@ void SnakeScreen::drawPlayerPanel(Renderer& r, int side, float x) {
     }
 }
 
+// How far the bot got on its last move; part of the menu's "Stats" switch.
+void SnakeScreen::drawBotStats(Renderer& r, int side, float x, float y) {
+    const BotMove& bot = bot_[side];
+    if (!app_.fpsEnabled() || bot.depth == 0) return;
+    const Color color = bot.timedOut ? theme::kDanger : theme::kText;
+    char text[32];
+    std::snprintf(text, sizeof(text), "%d of %d", bot.depth, level_);
+    ui::stat(r, "BOT DEPTH", text, x, y, Align::Left, color, TextStyle::Label);
+    std::snprintf(text, sizeof(text), bot.timedOut ? "%d ms \xC2\xB7 timed out" : "%d ms", bot.millis);
+    ui::stat(r, "BOT TIME", text, x, y + 120.0f, Align::Left, color, TextStyle::Label);
+}
+
+void SnakeScreen::drawCountdown(Renderer& r) {
+    const float steps = elapsed_ / kCountStep;
+    const int number = std::max(1, 3 - static_cast<int>(steps));
+    const float pop = 1.0f - saturate((steps - std::floor(steps)) * 4.0f);
+    const float half = kCell * kBoardSize * 0.5f;
+    const Vec2 center{kBoardOrigin.x + half, kBoardOrigin.y + half};
+    char text[16];
+    std::snprintf(text, sizeof(text), "%d", number);
+    r.push();
+    r.scale(1.0f + 0.2f * pop, center);
+    r.circle(center, 110.0f, theme::kBackground.alpha(0.85f));
+    r.text(TextStyle::Display, text, center.x, center.y, theme::kText, Align::Center);
+    r.pop();
+}
+
 void SnakeScreen::drawHud(Renderer& r) {
     constexpr float left = 48.0f;
     constexpr float right = 1512.0f;
     drawPlayerPanel(r, 0, left);
     drawPlayerPanel(r, 1, right);
+    if (phase_ != Phase::Over) drawBotStats(r, 1, right, 450.0f);  // the result card goes there
+    if (botsOnly_) drawBotStats(r, 0, left, 690.0f);
 
     char text[48];
     std::snprintf(text, sizeof(text), "%s \xC2\xB7 Level %d", snake::mapName(map_), level_);
@@ -304,11 +359,16 @@ void SnakeScreen::drawHud(Renderer& r) {
         std::snprintf(text, sizeof(text), "%d ms per turn", static_cast<int>(delay_ * 1000.0f + 0.5f));
         ui::stat(r, "SPEED", text, left, 570.0f, Align::Left, theme::kText, TextStyle::Label);
     } else {
-        std::snprintf(text, sizeof(text), "%d won \xC2\xB7 %d lost", record("WINS"), record("LOSSES"));
-        ui::stat(r, "RECORD", text, left, 570.0f, Align::Left, theme::kText, TextStyle::Label);
-        ui::stat(r, "BEST", std::max(best(), score()), left, 690.0f, Align::Left, theme::kGold,
+        std::snprintf(text, sizeof(text), "%d \xC2\xB7 %d \xC2\xB7 %d", record("WINS"), record("LOSSES"),
+                      record("DRAWS"));
+        ui::stat(r, "SPEED", kSpeeds[speed_].name, left, 570.0f, Align::Left, theme::kText,
+                 TextStyle::Label);
+        ui::stat(r, "WON \xC2\xB7 LOST \xC2\xB7 DRAWN", text, left, 690.0f, Align::Left, theme::kText, TextStyle::Label);
+        ui::stat(r, "BEST", std::max(best(), score()), left, 810.0f, Align::Left, theme::kGold,
                  TextStyle::Label);
     }
+
+    if (board_.turn == 0 && phase_ != Phase::Over) drawCountdown(r);
 
     if (phase_ == Phase::Playing) {
         if (botsOnly_) {
@@ -362,8 +422,8 @@ void SnakeScreen::drawReady(Renderer& r) {
     if (botsOnly_) {
         std::snprintf(text, sizeof(text), "Watch two bots play each other");
     } else {
-        std::snprintf(text, sizeof(text), "Level %d: %d won, %d lost \xC2\xB7 Best %d", level_,
-                      record("WINS"), record("LOSSES"), best());
+        std::snprintf(text, sizeof(text), "This setup: %d won, %d lost, %d drawn \xC2\xB7 Best %d",
+                      record("WINS"), record("LOSSES"), record("DRAWS"), best());
     }
     r.text(TextStyle::Caption, text, card.x + 56.0f, card.y + 286.0f, accent_);
 

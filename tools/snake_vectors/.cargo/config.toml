@@ -1,0 +1,3 @@
+[build]
+# The engine needs AVX2.
+rustflags = ["-C", "target-cpu=native"]

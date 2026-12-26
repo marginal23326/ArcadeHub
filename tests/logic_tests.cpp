@@ -2,7 +2,8 @@
 //
 //   c++ -std=c++17 -Iapp/src/main/cpp tests/logic_tests.cpp
 //       app/src/main/cpp/games/*/*_game.cpp app/src/main/cpp/games/snake/snake_maps.cpp
-//       app/src/main/cpp/storage/save_data.cpp -o logic_tests && ./logic_tests
+//       app/src/main/cpp/games/snake/ai/*.cpp app/src/main/cpp/storage/save_data.cpp
+//       -o logic_tests && ./logic_tests
 
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include "games/block_stack/block_stack_game.h"
 #include "games/echo_runner/echo_runner_game.h"
 #include "games/orbit_hop/orbit_hop_game.h"
+#include "games/snake/ai/engine.h"
 #include "games/snake/snake_game.h"
 #include "games/snake/snake_maps.h"
 #include "storage/save_data.h"
@@ -28,7 +30,7 @@ static void place(Snake& s, Cell head, Dir dir, int length) {
     s = Snake{};
     s.dir = dir;
     s.length = length;
-    const Dir back = static_cast<Dir>((static_cast<int>(dir) + 2) & 3);
+    const Dir back = static_cast<Dir>(static_cast<int>(dir) ^ 1);
     for (int i = 0; i < length; ++i, head = head.step(back)) s.body[i] = head;
 }
 
@@ -52,29 +54,43 @@ static void testSnakeRules() {
     place(board.snakes[1], {8, 8}, Dir::Up, 3);
     CHECK(snake::step(board, Dir::Left, Dir::Up, rng) == Outcome::SecondWins);
 
+    place(board.snakes[0], {2, 5}, Dir::Up, 3);
+    place(board.snakes[1], {8, 5}, Dir::Up, 3);
+    CHECK(snake::step(board, Dir::Down, Dir::Up, rng) == Outcome::SecondWins);  // into the neck
+
     place(board.snakes[0], {2, 2}, Dir::Up, 3);
-    place(board.snakes[1], {8, 8}, Dir::Up, 3);
-    snake::step(board, Dir::Down, Dir::Up, rng);  // reversing is ignored
-    CHECK(board.snakes[0].dir == Dir::Up);
-    CHECK((board.snakes[0].head() == Cell{2, 1}));
+    place(board.snakes[1], {8, 8}, Dir::Down, 3);
+    board.food = {};
+    board.food[Cell{2, 3}.index()] = true;
+    board.foodCount = 1;
+    snake::step(board, Dir::Up, Dir::Down, rng);
+    CHECK(board.snakes[0].length == 4 && board.snakes[0].health == Snake::kMaxHealth);
+    CHECK(board.snakes[1].length == 3 && board.snakes[1].health == Snake::kMaxHealth - 1);
+    CHECK(board.foodCount >= snake::kMinFood);
 }
 
 static void testSnakeMaps() {
+    constexpr int lo = 1, mid = 5, hi = 9;
+    const Cell starts[8] = {{lo, lo}, {lo, hi}, {hi, lo}, {hi, hi}, {lo, mid}, {mid, lo}, {mid, hi}, {hi, mid}};
     for (int map = 0; map < snake::kMapCount; ++map) {
         Board board;
         Rng rng(map + 1);
         snake::reset(board, map, rng);
-        for (int i = 0; i < kCells; ++i) CHECK(board.walls[i] == board.walls[kCells - 1 - i]);
-        for (const Snake& s : board.snakes) {
-            for (int i = 0; i < s.length; ++i) CHECK(!board.walls[s.body[i].index()]);
-            const Cell ahead = s.head().step(s.dir);
-            CHECK(!board.walls[ahead.index()] && !board.walls[ahead.step(s.dir).index()]);
+        CHECK(board.foodCount == snake::kInitialFood);
+        for (int y = 0; y < kBoardSize; ++y) {
+            for (int x = 0; x < kBoardSize; ++x) {
+                CHECK(board.walls[y * kBoardSize + x] == board.walls[x * kBoardSize + (kBoardSize - 1 - y)]);
+            }
+        }
+        for (const Cell start : starts) {
+            CHECK(!board.walls[start.index()]);
+            for (int d = 0; d < 4; ++d) CHECK(!board.walls[start.step(static_cast<Dir>(d)).index()]);
         }
         // Every open cell can be reached from every other.
         bool seen[kCells] = {};
         Cell queue[kCells];
         int read = 0, count = 0, open = 0;
-        queue[count++] = board.snakes[0].head();
+        queue[count++] = starts[0];
         seen[queue[0].index()] = true;
         while (read < count) {
             const Cell at = queue[read++];
@@ -87,6 +103,29 @@ static void testSnakeMaps() {
         }
         for (bool wall : board.walls) open += wall ? 0 : 1;
         CHECK(count == open);
+    }
+}
+
+// The bot on every map: legal play, and it must survive a good while.
+static void testBotPlaysWalledMaps() {
+    snake::ai::Engine engine;
+    snake::ai::Limits limits;
+    limits.maxDepth = 4;
+    for (int map = 0; map < snake::kMapCount; ++map) {
+        int longest = 0;
+        for (uint32_t seed = 1; seed <= 4; ++seed) {
+            Board board;
+            Rng rng(seed);
+            snake::reset(board, map, rng);
+            Outcome outcome = Outcome::Running;
+            while (outcome == Outcome::Running && board.turn < 150) {
+                const Dir first = engine.decide(board, 0, limits).move;
+                const Dir second = engine.decide(board, 1, limits).move;
+                outcome = snake::step(board, first, second, rng);
+            }
+            longest = board.turn > longest ? board.turn : longest;
+        }
+        CHECK(longest >= 40);
     }
 }
 
@@ -183,6 +222,7 @@ static void testSaveData() {
 int main() {
     testSnakeRules();
     testSnakeMaps();
+    testBotPlaysWalledMaps();
     testBlockStack();
     testOrbitHopIsWinnable();
     testEchoRunnerIsWinnable();
