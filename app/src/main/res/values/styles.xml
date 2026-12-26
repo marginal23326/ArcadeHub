@@ -1,0 +1,7 @@
+<resources>
+    <color name="background">#0F1218</color>
+
+    <style name="Theme.ArcadeHub" parent="android:Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

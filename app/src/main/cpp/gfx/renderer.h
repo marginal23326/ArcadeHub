@@ -1,0 +1,110 @@
+#pragma once
+
+#include <GLES2/gl2.h>
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+#include "core/color.h"
+#include "core/math.h"
+#include "gfx/font.h"
+
+struct Rect {
+    float x = 0, y = 0, w = 0, h = 0;
+
+    float right() const { return x + w; }
+    float bottom() const { return y + h; }
+    float cx() const { return x + w * 0.5f; }
+    float cy() const { return y + h * 0.5f; }
+    Rect inset(float d) const { return {x + d, y + d, w - 2 * d, h - 2 * d}; }
+};
+
+enum class Align { Left, Center, Right };
+
+// Batched 2D renderer. All coordinates are in a 1920x1080 design space that is
+// letterboxed into the framebuffer. Shapes are anti-aliased by a one pixel
+// alpha fringe in the geometry, so the fragment shader stays a single texture
+// fetch and a multiply.
+class Renderer {
+public:
+    static constexpr float kWidth = 1920.0f;
+    static constexpr float kHeight = 1080.0f;
+
+    Font& font() { return font_; }
+
+    bool createGl();
+    void destroyGl(bool contextLost);
+
+    void beginFrame(int framebufferWidth, int framebufferHeight, Color clear);
+    void endFrame();
+
+    // State stack: translation, uniform scale and opacity.
+    void push();
+    void pop();
+    void translate(float x, float y);
+    void scale(float factor, Vec2 pivot);
+    void fade(float opacity);
+
+    void rect(const Rect& r, Color color);  // crisp, not anti-aliased
+    void verticalGradient(const Rect& r, Color top, Color bottom);
+    void roundRect(const Rect& r, float radius, Color color);
+    void roundRectOutline(const Rect& r, float radius, float thickness, Color color);
+    void circle(Vec2 center, float radius, Color color);
+    void ring(Vec2 center, float radius, float thickness, Color color);
+    // Angles in radians, clockwise on screen.
+    void arc(Vec2 center, float radius, float thickness, float start, float sweep, Color color,
+             bool roundCaps = false);
+    void line(Vec2 a, Vec2 b, float width, Color color);  // round caps
+    void polygon(const Vec2* points, int count, Color color);  // convex
+    void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color);
+
+    // y is the vertical centre of capital letters.
+    void text(TextStyle style, std::string_view str, float x, float y, Color color,
+              Align align = Align::Left, float sizeFactor = 1.0f);
+    float textWidth(TextStyle style, std::string_view str, float sizeFactor = 1.0f) const;
+
+private:
+    struct Vertex {
+        float x, y;
+        uint16_t u, v;
+        uint8_t r, g, b, a;
+    };
+    struct State {
+        float scale, x, y, opacity;
+    };
+
+    static constexpr int kMaxVertices = 65535;
+    static constexpr int kMaxPoints = 160;
+    static constexpr int kStackDepth = 8;
+
+    Vec2 toDevice(Vec2 p) const { return {p.x * state_.scale + state_.x, p.y * state_.scale + state_.y}; }
+    void reserve(int vertices);
+    int emit(Vec2 p, Color color);  // solid vertex, device space
+    void triangle(int a, int b, int c);
+    void quadIndices(int a, int b, int c, int d);
+    void fillDevice(const Vec2* points, int count, Color color);
+    void strokeDevice(const Vec2* points, const Vec2* normals, int count, bool closed,
+                      float halfWidth, Color color);
+    int cornerSegments(float deviceRadius) const;
+    int contour(const Rect& r, float radius, Vec2* points, Vec2* normals) const;
+    void flush();
+
+    Font font_;
+    std::vector<Vertex> vertices_;
+    std::vector<uint16_t> indices_;
+
+    State state_{1.0f, 0.0f, 0.0f, 1.0f};
+    State stack_[kStackDepth];
+    int depth_ = 0;
+
+    GLuint program_ = 0;
+    GLuint texture_ = 0;
+    GLuint vertexBuffer_ = 0;
+    GLuint indexBuffer_ = 0;
+    GLint scaleUniform_ = -1;
+    uint16_t whiteU_ = 0;
+    uint16_t whiteV_ = 0;
+    int framebufferWidth_ = 1;
+    int framebufferHeight_ = 1;
+};

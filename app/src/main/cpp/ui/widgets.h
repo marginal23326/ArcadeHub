@@ -1,0 +1,31 @@
+#pragma once
+
+#include <initializer_list>
+#include <string_view>
+
+#include "gfx/renderer.h"
+#include "ui/theme.h"
+
+namespace ui {
+
+// A remote button and what it does. Keys: "OK", "BACK", or the arrow sets
+// "<>", "^v", "^", "v".
+struct Hint {
+    const char* key;
+    const char* label;
+};
+
+void panel(Renderer& r, const Rect& area, Color fill = theme::kSurface);
+void chevron(Renderer& r, Vec2 center, float size, float angle, Color color);
+// Centred row of button hints.
+void hints(Renderer& r, float centerX, float y, std::initializer_list<Hint> items);
+// Label on the left, "< value >" on the right.
+void selector(Renderer& r, const Rect& area, std::string_view label, std::string_view value,
+              bool focused, Color accent);
+// Small caption above a large value.
+void stat(Renderer& r, std::string_view label, std::string_view value, float x, float y,
+          Align align, Color valueColor = theme::kText, TextStyle style = TextStyle::Heading);
+void stat(Renderer& r, std::string_view label, int value, float x, float y, Align align,
+          Color valueColor = theme::kText, TextStyle style = TextStyle::Heading);
+
+}  // namespace ui

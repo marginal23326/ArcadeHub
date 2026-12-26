@@ -1,0 +1,199 @@
+#include "games/hub/hub_screen.h"
+
+#include <cstdio>
+
+#include "games/block_stack/iso_block.h"
+#include "ui/widgets.h"
+
+namespace {
+
+int lastSelected = 0;  // the menu reopens on the game that was just played
+
+struct Entry {
+    ScreenId screen;
+    const char* name;
+    const char* tagline;
+    Color accent;
+    const char* bestKey;
+};
+
+constexpr Entry kEntries[] = {
+    {ScreenId::BlockStack, "Block Stack", "Build it high and straight", theme::kBlockStack,
+     "BS_HIGHSCORE_LINEAR"},
+    {ScreenId::EchoRunner, "Echo Runner", "Switch between worlds", theme::kEchoRunner,
+     "ECHO_HIGHSCORE"},
+    {ScreenId::OrbitHop, "Orbit Hop", "Slingshot to the stars", theme::kOrbitHop,
+     "ORBIT_HIGHSCORE"},
+    {ScreenId::Snake, "Neon Snake", "Outlast the rival snake", theme::kSnake, "SNAKE_HIGHSCORE"},
+};
+
+// Small animated illustrations, drawn in a 340 x 320 box centred on (0, 0).
+
+void drawStackArt(Renderer& r, float time) {
+    const Vec2 origin{0.0f, 20.0f};
+    drawIsoBlock(r, origin, 0, 0, -55, 160, 160, 55, theme::kSurfaceHigh);
+    for (int i = 0; i < 3; ++i) {
+        drawIsoBlock(r, origin, 0, 0, i * 30.0f, 150.0f - i * 8, 150.0f - i * 8, 30.0f,
+                     hsv(28.0f + i * 9, 0.68f, 1.0f));
+    }
+    drawIsoBlock(r, origin, std::sin(time * 1.8f) * 80.0f, 0, 90, 126, 126, 30,
+                 hsv(55.0f, 0.68f, 1.0f));
+}
+
+void drawEchoArt(Renderer& r, float time) {
+    r.translate(0.0f, -50.0f);  // keeps the reflection inside the art panel
+    r.rect({-170, 70, 340, 4}, theme::kEchoRunner);
+    const float lift = std::max(0.0f, std::sin(time * 3.2f)) * 46.0f;
+    r.roundRect({-110, 12 - lift, 58, 58}, 14, theme::kText);
+    r.roundRect({-110, 82 + lift, 58, 58}, 14, theme::kEchoRunner.alpha(0.25f));
+    r.roundRect({0, -80, 34, 150}, 8, theme::kEchoRunner.alpha(0.18f));
+    r.roundRectOutline({0, -80, 34, 150}, 8, 4, theme::kEchoRunner);
+    r.roundRect({100, -80, 34, 150}, 8, theme::kText);
+}
+
+void drawOrbitArt(Renderer& r, float time) {
+    const Vec2 a{-62, 72};
+    const Vec2 b{70, -64};
+    r.ring(a, 66, 3, theme::kStroke);
+    r.ring(b, 66, 3, theme::kOrbitHop.alpha(0.7f));
+    r.circle(a, 26, theme::kSurfaceHigh);
+    r.circle(b, 26, theme::kOrbitHop);
+    const Vec2 ship = a + fromAngle(time * 2.6f) * 66.0f;
+    for (int i = 5; i >= 1; --i) {
+        r.circle(a + fromAngle(time * 2.6f - i * 0.16f) * 66.0f, 11.0f - i * 1.4f,
+                 theme::kOrbitHop.alpha(0.6f - i * 0.09f));
+    }
+    r.circle(ship, 12, theme::kText);
+}
+
+void drawSnakeArt(Renderer& r, float time) {
+    constexpr float cell = 48.0f;
+    for (int y = 0; y < 6; ++y) {
+        for (int x = 0; x < 6; ++x) {
+            if ((x + y) % 2 == 0) r.rect({-144 + x * cell, -144 + y * cell, cell, cell}, theme::kSurface);
+        }
+    }
+    const Vec2 path[] = {{-120, 120}, {-120, 24}, {-24, 24}, {-24, -72}, {72, -72}};
+    for (int i = 0; i < 4; ++i) {
+        r.line(path[i], path[i + 1], 34.0f, shade(theme::kSnake, 0.55f + 0.15f * i));
+    }
+    r.circle(path[4], 22, theme::kSnake);
+    r.circle(path[4] + Vec2{6, -8}, 4.5f, theme::kBackground);
+    r.circle(path[4] + Vec2{6, 8}, 4.5f, theme::kBackground);
+    r.circle({120, 72}, 15.0f + std::sin(time * 4.0f) * 2.0f, theme::kDanger);
+}
+
+constexpr float kCardWidth = 390.0f;
+constexpr float kCardHeight = 560.0f;
+constexpr float kCardGap = 40.0f;
+constexpr float kCardTop = 232.0f;
+constexpr float kLeft = 120.0f;
+
+}  // namespace
+
+HubScreen::HubScreen(App& app) : app_(app), selected_(lastSelected) {
+    focus_[selected_] = 1.0f;
+}
+
+void HubScreen::update(float dt) {
+    time_ += dt;
+    for (int i = 0; i < kGames; ++i) {
+        focus_[i] = approach(focus_[i], i == selected_ && !onSettings_ ? 1.0f : 0.0f, 16.0f, dt);
+    }
+}
+
+void HubScreen::drawCard(Renderer& r, int index) {
+    const Entry& entry = kEntries[index];
+    const float focus = focus_[index];
+    const Rect card{kLeft + index * (kCardWidth + kCardGap), kCardTop, kCardWidth, kCardHeight};
+
+    r.push();
+    r.translate(0.0f, -14.0f * focus);
+    r.scale(1.0f + 0.04f * focus, {card.cx(), card.cy()});
+
+    r.roundRect(card, theme::kRadius, mix(theme::kSurface, theme::kSurfaceHigh, focus));
+    const Rect art{card.x + 16, card.y + 16, card.w - 32, 340};
+    r.roundRect(art, theme::kRadius - 10, theme::kBackground);
+
+    r.push();
+    r.translate(art.cx(), art.cy());
+    const float time = focus > 0.5f ? time_ : 0.6f;  // only the focused card moves
+    switch (entry.screen) {
+        case ScreenId::BlockStack: drawStackArt(r, time); break;
+        case ScreenId::EchoRunner: drawEchoArt(r, time); break;
+        case ScreenId::OrbitHop: drawOrbitArt(r, time); break;
+        default: drawSnakeArt(r, time); break;
+    }
+    r.pop();
+
+    r.text(TextStyle::Heading, entry.name, card.x + 32, card.y + 414, theme::kText);
+    r.text(TextStyle::Caption, entry.tagline, card.x + 32, card.y + 462, theme::kTextDim);
+    char text[32];
+    std::snprintf(text, sizeof(text), "Best %d", app_.save().get(entry.bestKey));
+    r.text(TextStyle::Body, text, card.x + 32, card.y + 520, entry.accent);
+
+    if (focus > 0.01f) {
+        r.roundRectOutline(card, theme::kRadius, 6.0f, entry.accent.alpha(focus));
+    } else {
+        r.roundRectOutline(card.inset(1), theme::kRadius - 1, 2.0f, theme::kStroke);
+    }
+    r.pop();
+}
+
+void HubScreen::draw(Renderer& r) {
+    r.text(TextStyle::Title, "Arcade Hub", kLeft, 130.0f, theme::kText);
+
+    for (int i = 0; i < kGames; ++i) {
+        if (i != selected_) drawCard(r, i);
+    }
+    drawCard(r, selected_);  // on top, since it grows
+
+    const char* labels[2] = {app_.soundEnabled() ? "Sound  On" : "Sound  Off",
+                             app_.fpsEnabled() ? "FPS counter  On" : "FPS counter  Off"};
+    for (int i = 0; i < 2; ++i) {
+        const Rect chip{kLeft + i * 340.0f, 864.0f, 320.0f, 72.0f};
+        const bool focused = onSettings_ && setting_ == i;
+        r.roundRect(chip, 36.0f, focused ? theme::kSurfaceHigh : theme::kSurface);
+        r.roundRectOutline(chip.inset(1), 35.0f, focused ? 4.0f : 2.0f,
+                           focused ? theme::kText : theme::kStroke);
+        r.text(TextStyle::Caption, labels[i], chip.cx(), chip.cy(),
+               focused ? theme::kText : theme::kTextDim, Align::Center);
+    }
+
+    ui::hints(r, Renderer::kWidth * 0.5f, 1020.0f,
+              {{"<>", "Choose"}, {"^v", "Settings"}, {"OK", "Select"}, {"BACK", "Exit"}});
+}
+
+void HubScreen::onKey(Key key, bool down) {
+    if (!down) return;
+    Mixer& mixer = app_.mixer();
+    const int previous = selected_ + setting_ * 10 + (onSettings_ ? 100 : 0);
+
+    switch (key) {
+        case Key::Left:
+            if (onSettings_) setting_ = 0;
+            else selected_ = std::max(0, selected_ - 1);
+            break;
+        case Key::Right:
+            if (onSettings_) setting_ = 1;
+            else selected_ = std::min(kGames - 1, selected_ + 1);
+            break;
+        case Key::Up: onSettings_ = false; break;
+        case Key::Down: onSettings_ = true; break;
+        case Key::Ok:
+            if (!onSettings_) {
+                lastSelected = selected_;
+                mixer.play(Sfx::Perfect, 1.05f);
+                app_.open(kEntries[selected_].screen);
+            } else {
+                if (setting_ == 0) app_.setSoundEnabled(!app_.soundEnabled());
+                else app_.setFpsEnabled(!app_.fpsEnabled());
+                app_.save().flush();
+                mixer.play(Sfx::Select);
+            }
+            return;
+        case Key::Back: app_.requestExit(); return;
+        default: return;
+    }
+    if (previous != selected_ + setting_ * 10 + (onSettings_ ? 100 : 0)) mixer.play(Sfx::Select);
+}

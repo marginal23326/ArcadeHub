@@ -1,0 +1,192 @@
+// Host tests for the game rules and the save file. No Android SDK needed:
+//
+//   c++ -std=c++17 -Iapp/src/main/cpp tests/logic_tests.cpp
+//       app/src/main/cpp/games/*/*_game.cpp app/src/main/cpp/games/snake/snake_maps.cpp
+//       app/src/main/cpp/storage/save_data.cpp -o logic_tests && ./logic_tests
+
+#include <cstdio>
+#include <cstdlib>
+
+#include "games/block_stack/block_stack_game.h"
+#include "games/echo_runner/echo_runner_game.h"
+#include "games/orbit_hop/orbit_hop_game.h"
+#include "games/snake/snake_game.h"
+#include "games/snake/snake_maps.h"
+#include "storage/save_data.h"
+
+static int failures = 0;
+
+#define CHECK(condition)                                               \
+    do {                                                               \
+        if (!(condition)) {                                            \
+            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #condition); \
+            ++failures;                                                \
+        }                                                              \
+    } while (0)
+
+static void place(Snake& s, Cell head, Dir dir, int length) {
+    s = Snake{};
+    s.dir = dir;
+    s.length = length;
+    const Dir back = static_cast<Dir>((static_cast<int>(dir) + 2) & 3);
+    for (int i = 0; i < length; ++i, head = head.step(back)) s.body[i] = head;
+}
+
+// Two snakes about to meet head on in the cell (5, 5).
+static Outcome headOn(int firstLength, int secondLength) {
+    Board board;
+    Rng rng(1);
+    place(board.snakes[0], {4, 5}, Dir::Right, firstLength);
+    place(board.snakes[1], {6, 5}, Dir::Left, secondLength);
+    return snake::step(board, Dir::Right, Dir::Left, rng);
+}
+
+static void testSnakeRules() {
+    CHECK(headOn(4, 3) == Outcome::FirstWins);
+    CHECK(headOn(3, 4) == Outcome::SecondWins);
+    CHECK(headOn(3, 3) == Outcome::Draw);
+
+    Board board;
+    Rng rng(1);
+    place(board.snakes[0], {0, 5}, Dir::Left, 3);
+    place(board.snakes[1], {8, 8}, Dir::Up, 3);
+    CHECK(snake::step(board, Dir::Left, Dir::Up, rng) == Outcome::SecondWins);
+
+    place(board.snakes[0], {2, 2}, Dir::Up, 3);
+    place(board.snakes[1], {8, 8}, Dir::Up, 3);
+    snake::step(board, Dir::Down, Dir::Up, rng);  // reversing is ignored
+    CHECK(board.snakes[0].dir == Dir::Up);
+    CHECK((board.snakes[0].head() == Cell{2, 1}));
+}
+
+static void testSnakeMaps() {
+    for (int map = 0; map < snake::kMapCount; ++map) {
+        Board board;
+        Rng rng(map + 1);
+        snake::reset(board, map, rng);
+        for (int i = 0; i < kCells; ++i) CHECK(board.walls[i] == board.walls[kCells - 1 - i]);
+        for (const Snake& s : board.snakes) {
+            for (int i = 0; i < s.length; ++i) CHECK(!board.walls[s.body[i].index()]);
+            const Cell ahead = s.head().step(s.dir);
+            CHECK(!board.walls[ahead.index()] && !board.walls[ahead.step(s.dir).index()]);
+        }
+        // Every open cell can be reached from every other.
+        bool seen[kCells] = {};
+        Cell queue[kCells];
+        int read = 0, count = 0, open = 0;
+        queue[count++] = board.snakes[0].head();
+        seen[queue[0].index()] = true;
+        while (read < count) {
+            const Cell at = queue[read++];
+            for (int d = 0; d < 4; ++d) {
+                const Cell next = at.step(static_cast<Dir>(d));
+                if (!next.inside() || seen[next.index()] || board.walls[next.index()]) continue;
+                seen[next.index()] = true;
+                queue[count++] = next;
+            }
+        }
+        for (bool wall : board.walls) open += wall ? 0 : 1;
+        CHECK(count == open);
+    }
+}
+
+static void testBlockStack() {
+    Rng rng(1);
+    BlockStackGame game;
+    game.reset(StackMode::Classic, rng);
+    // The block starts fully to one side of the tower, so an instant drop misses.
+    CHECK(game.drop(rng).result == DropResult::Missed);
+
+    game.reset(StackMode::Classic, rng);
+    while (game.movingBlock().x < 0.0f) game.update(0.001f);
+    CHECK(game.drop(rng).result == DropResult::Perfect);
+    CHECK(game.blocks().back().width == BlockStackGame::kSize);
+
+    while (game.movingBlock().z < -60.0f) game.update(0.001f);
+    CHECK(game.drop(rng).result == DropResult::Trimmed);
+    CHECK(game.blocks().back().depth < BlockStackGame::kSize);
+}
+
+// A player who always launches at the best moment must never be stranded.
+static void testOrbitHopIsWinnable() {
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        Rng rng(seed);
+        OrbitHopGame game;
+        game.reset(rng);
+        bool died = false;
+        for (int frame = 0; frame < 60 * 600 && !died && game.current() < 80; ++frame) {
+            if (!game.flying() && game.aimError() < 0.05f) game.launch();
+            died = game.update(1.0f / 60.0f, rng).died;
+        }
+        if (died || game.current() < 80) {
+            std::printf("orbit seed %u stopped at planet %d\n", seed, game.current());
+            ++failures;
+        }
+    }
+}
+
+// A player who shifts and jumps in time must be able to run indefinitely.
+static void testEchoRunnerIsWinnable() {
+    for (uint32_t seed = 1; seed <= 100; ++seed) {
+        Rng rng(seed);
+        EchoRunnerGame game;
+        game.reset();
+        bool crashed = false;
+        for (int frame = 0; frame < 120 * 180 && !crashed; ++frame) {
+            const EchoObstacle* ahead = nullptr;
+            for (int i = 0; i < EchoRunnerGame::kMaxObstacles; ++i) {
+                const EchoObstacle& o = game.obstacles()[i];
+                if (!o.active || o.kind == EchoObstacle::Kind::Shard) continue;
+                if (o.x + o.width < EchoRunnerGame::kRunnerX) continue;
+                if (!ahead || o.x < ahead->x) ahead = &o;
+            }
+            if (ahead) {
+                const float distance = ahead->x - EchoRunnerGame::kRunnerX;
+                if (ahead->kind == EchoObstacle::Kind::Wall) {
+                    if (distance < 200.0f) game.setEcho(!ahead->echo);
+                } else if (distance < game.speed() * 0.22f && !game.airborne()) {
+                    game.jump();
+                }
+            }
+            crashed = game.update(1.0f / 120.0f, rng).crashed;
+        }
+        if (crashed) {
+            std::printf("echo seed %u crashed at score %d\n", seed, game.score());
+            ++failures;
+        }
+    }
+}
+
+static void testSaveData() {
+    const char* path = "logic_tests.sav";
+    const char* legacy = "logic_tests.xml";
+    std::remove(path);
+    FILE* file = std::fopen(legacy, "w");
+    std::fputs("<map>\n    <int name=\"ECHO_HIGHSCORE\" value=\"380\" />\n</map>\n", file);
+    std::fclose(file);
+    {
+        SaveData save;
+        save.open(path, legacy);
+        CHECK(save.get("ECHO_HIGHSCORE") == 380);
+        CHECK(save.get("MISSING", 7) == 7);
+        save.set("SOUND", 0);
+        save.flush();
+    }
+    SaveData save;
+    save.open(path, "");
+    CHECK(save.get("ECHO_HIGHSCORE") == 380);
+    CHECK(save.get("SOUND", 1) == 0);
+    std::remove(path);
+    std::remove(legacy);
+}
+
+int main() {
+    testSnakeRules();
+    testSnakeMaps();
+    testBlockStack();
+    testOrbitHopIsWinnable();
+    testEchoRunnerIsWinnable();
+    testSaveData();
+    std::printf(failures ? "%d checks failed\n" : "all tests passed\n", failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
