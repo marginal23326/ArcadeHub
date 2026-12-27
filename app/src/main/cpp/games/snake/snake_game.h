@@ -33,7 +33,6 @@ struct Snake {
     static constexpr int kMaxHealth = 100;
 
     std::array<Cell, kCells + 2> body{};  // [0] is the head; starts stacked on one cell
-    Cell previousTail{};                  // where the tail was before the last step
     int length = 0;
     int health = kMaxHealth;
     Dir dir = Dir::Up;  // last step taken

@@ -55,7 +55,6 @@ void placeSnakes(Board& board, Rng& rng) {
         s = Snake{};
         s.length = Snake::kStartLength;
         for (int k = 0; k < s.length; ++k) s.body[k] = starts[i];
-        s.previousTail = starts[i];
         // Head for the middle until told otherwise.
         const Cell c = starts[i];
         s.dir = c.y != mid ? (c.y < mid ? Dir::Up : Dir::Down) : (c.x < mid ? Dir::Right : Dir::Left);
@@ -66,7 +65,6 @@ void move(const Board& board, Snake& s, Dir dir) {
     s.dir = dir;
     const Cell next = s.head().step(dir);
     s.grew = next.inside() && board.food[next.index()];
-    s.previousTail = s.body[s.length - 1];
     if (s.grew && s.length < kCells) ++s.length;
     for (int i = s.length - 1; i > 0; --i) s.body[i] = s.body[i - 1];
     s.body[0] = next;

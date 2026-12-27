@@ -204,23 +204,13 @@ void SnakeScreen::tick(float dt) {
     if (phase_ == Phase::Playing) think();
 }
 
-// The body is a path through cell centres. Between turns the head slides into
-// its new cell and the tail slides out of its old one.
-void SnakeScreen::drawSnake(Renderer& r, const Snake& s, int side, Vec2 origin, float cell,
-                            float progress) {
-    // A crashed head only reaches the edge of what it hit.
-    const float headProgress = s.alive ? progress : std::min(progress, 0.2f);
+// The body is a path through cell centres, redrawn only when a turn is taken.
+void SnakeScreen::drawSnake(Renderer& r, const Snake& s, int side, Vec2 origin, float cell) {
+    // A snake that left the board stays at the last cell it was on.
+    const int first = s.head().inside() ? 0 : 1;
     Vec2 path[kCells + 2];
     int count = 0;
-    path[count++] = lerp(cellCenter(origin, cell, s.body[1]), cellCenter(origin, cell, s.body[0]),
-                         headProgress);
-    for (int i = 1; i < s.length; ++i) path[count++] = cellCenter(origin, cell, s.body[i]);
-    if (!s.grew) {
-        // The last cell stays as a joint so the corner stays square; the tip
-        // slides into it from the cell the tail is leaving.
-        path[count] = lerp(cellCenter(origin, cell, s.previousTail), path[count - 1], progress);
-        ++count;
-    }
+    for (int i = first; i < s.length; ++i) path[count++] = cellCenter(origin, cell, s.body[i]);
 
     const Color color = s.alive ? kSideColor[side] : mix(kSideColor[side], theme::kStroke, 0.55f);
     for (int i = count - 1; i > 0; --i) {
@@ -240,8 +230,7 @@ void SnakeScreen::drawSnake(Renderer& r, const Snake& s, int side, Vec2 origin, 
     }
 }
 
-void SnakeScreen::drawBoard(Renderer& r, const Board& board, Vec2 origin, float cell,
-                            float progress) {
+void SnakeScreen::drawBoard(Renderer& r, const Board& board, Vec2 origin, float cell) {
     const float size = cell * kBoardSize;
     r.roundRect({origin.x - 10, origin.y - 10, size + 20, size + 20}, 26.0f, theme::kSurface);
     for (int y = 0; y < kBoardSize; ++y) {
@@ -264,13 +253,15 @@ void SnakeScreen::drawBoard(Renderer& r, const Board& board, Vec2 origin, float 
             }
         }
     }
-    drawSnake(r, board.snakes[1], 1, origin, cell, progress);
-    drawSnake(r, board.snakes[0], 0, origin, cell, progress);
+    // Crashed snakes go underneath, so a head-on winner stays visible.
+    const int top = board.snakes[0].alive ? 0 : 1;
+    drawSnake(r, board.snakes[1 - top], 1 - top, origin, cell);
+    drawSnake(r, board.snakes[top], top, origin, cell);
 }
 
 void SnakeScreen::drawWorld(Renderer& r) {
     if (phase_ == Phase::Ready) {
-        drawBoard(r, board_, kPreviewOrigin, kPreviewCell, 1.0f);
+        drawBoard(r, board_, kPreviewOrigin, kPreviewCell);
         return;
     }
     r.push();
@@ -282,15 +273,11 @@ void SnakeScreen::drawWorld(Renderer& r) {
         const int turns = historyCount_ - 1;
         const float loop = turns * kReplayStep + 1.0f;
         const float t = std::fmod(replayTime_ - 1.2f, loop);
-        const int turn = std::min(turns - 1, static_cast<int>(t / kReplayStep));
-        const float progress = saturate((t - turn * kReplayStep) / kReplayStep);
+        const int turn = std::min(turns, static_cast<int>(t / kReplayStep));
         const int oldest = (historyNext_ - historyCount_ + kHistory) % kHistory;
-        drawBoard(r, history_[(oldest + 1 + turn) % kHistory], kBoardOrigin, kCell, progress);
+        drawBoard(r, history_[(oldest + turn) % kHistory], kBoardOrigin, kCell);
     } else {
-        const float progress = phase_ == Phase::Over ? 1.0f
-                               : board_.turn == 0    ? 1.0f
-                                                     : saturate(elapsed_ / turnTime_);
-        drawBoard(r, board_, kBoardOrigin, kCell, progress);
+        drawBoard(r, board_, kBoardOrigin, kCell);
     }
     particles_.draw(r);
     r.pop();

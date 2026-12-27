@@ -28,8 +28,8 @@ private:
     void think();
     void takeTurn();
     void remember();
-    void drawBoard(Renderer& r, const Board& board, Vec2 origin, float cell, float progress);
-    void drawSnake(Renderer& r, const Snake& s, int side, Vec2 origin, float cell, float progress);
+    void drawBoard(Renderer& r, const Board& board, Vec2 origin, float cell);
+    void drawSnake(Renderer& r, const Snake& s, int side, Vec2 origin, float cell);
     void drawPlayerPanel(Renderer& r, int side, float x);
     void drawBotStats(Renderer& r, int side, float x, float y);
     void drawCountdown(Renderer& r);
