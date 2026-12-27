@@ -23,27 +23,31 @@ struct Release {
     int step(const Body& body) {
         if (wait > 0) {
             --wait;
-            return -1;
+            return kNoCell;
         }
-        if (next == 0) return -1;
+        if (next == 0) return kNoCell;
         const int i = next--;
         const int cell = body.at(i);
         // Stacked segments: the one nearer the head frees the cell.
-        if (i >= 2 && body.at(i - 1) == cell) return -1;
+        if (i >= 2 && body.at(i - 1) == cell) return kNoCell;
         return cell;
     }
 };
 
 // Both fronts advance one step per turn. A contested cell goes to the longer snake;
-// with equal lengths to neither.
-Territory flood(const Position& pos, const Agent& me, const Agent& enemy) {
+// with equal lengths to neither. `Edge` is the sign of my length minus theirs.
+// Both snakes' tails count as open: they are about to leave.
+template <int Edge>
+Territory flood(const Position& pos, const Agent& me, const Agent& enemy, const Bits& leaving) {
     const int myLen = me.body.size(), theirLen = enemy.body.size();
 
-    Bits heads;
-    heads.set(me.body.head());
-    heads.set(enemy.body.head());
-    const Vec open = Vec::load(kAllCells.without(pos.occupied() | heads));
-    const Vec food = Vec::load(pos.food);
+    Bits headCells;
+    headCells.set(me.body.head());
+    headCells.set(enemy.body.head());
+    const Vec heads = Vec::load(headCells);
+    const Bits foodCells = pos.food.without(leaving);
+    const Bits bodies = (pos.bodies[0] | pos.bodies[1]).without(leaving);
+    const Vec food = Vec::load(foodCells);
     const Vec notLeft = Vec::load(kNotLeftColumn);
     const Vec notRight = Vec::load(kNotRightColumn);
 
@@ -54,73 +58,57 @@ Territory flood(const Position& pos, const Agent& me, const Agent& enemy) {
 
     // Reaching food means eating it: the tail stays one turn longer (first food only).
     Territory out;
-    bool myAte = !pos.food.any(), theirAte = myAte;
+    bool myAte = !foodCells.any(), theirAte = myAte;
 
-    Bits a, b;
-    a.set(me.body.head());
-    b.set(enemy.body.head());
-    Vec front[2] = {Vec::load(a), Vec::load(b)};
-    Vec unvisited[2] = {open, open};
-    Vec adjacent[2] = {Vec::zero(), Vec::zero()};
-    Vec owned[2] = {Vec::zero(), Vec::zero()};
-    const bool killMine = myLen <= theirLen, killTheirs = theirLen <= myLen;
+    Vec front0 = Vec::cell(me.body.head());
+    Vec front1 = Vec::cell(enemy.body.head());
+    Vec unvisited = Vec::load(kAllCells.without(bodies | pos.walls | headCells));  // by both fronts
+    Vec adjacent0 = Vec::zero(), adjacent1 = Vec::zero();
+    Vec owned0 = Vec::zero(), owned1 = Vec::zero();
 
     for (int turn = 1;; ++turn) {
-        for (int i = 0; i < 2; ++i) {
-            const Vec raw = front[i].neighbors(notLeft, notRight);
-            adjacent[i] = adjacent[i] | raw;
-            front[i] = raw & unvisited[i];
-        }
-        if (!myAte && (front[0] & food).any()) {
-            myAte = true;
-            out.myFoodTurn = turn;
-            ++myRelease.wait;
-        }
-        if (!theirAte && (front[1] & food).any()) {
-            theirAte = true;
-            out.theirFoodTurn = turn;
-            ++theirRelease.wait;
-        }
-        if (turn <= kReleaseTurns) {
-            const int c0 = myRelease.step(me.body);
-            const int c1 = theirRelease.step(enemy.body);
-            if (c0 >= 0 || c1 >= 0) {
-                Bits bits;
-                if (c0 >= 0) bits.set(c0);
-                if (c1 >= 0) bits.set(c1);
-                bits = bits.without(heads);
-                if (bits.any()) {
-                    const Vec freed = Vec::load(bits);
-                    for (int i = 0; i < 2; ++i) {
-                        unvisited[i] = unvisited[i] | freed;
-                        front[i] = front[i] | (freed & adjacent[i]);
-                    }
-                }
+        const Vec raw0 = front0.neighbors(notLeft, notRight);
+        const Vec raw1 = front1.neighbors(notLeft, notRight);
+        adjacent0 = adjacent0 | raw0;
+        adjacent1 = adjacent1 | raw1;
+        front0 = raw0 & unvisited;
+        front1 = raw1 & unvisited;
+
+        if (!(myAte && theirAte)) {
+            const Hits hit = Vec::any(front0 & food, front1 & food);
+            if (!myAte && hit.first) {
+                myAte = true;
+                out.myFoodTurn = turn;
+                ++myRelease.wait;
+            }
+            if (!theirAte && hit.second) {
+                theirAte = true;
+                out.theirFoodTurn = turn;
+                ++theirRelease.wait;
             }
         }
-        const Vec contested = front[0] & front[1];
-        if (killMine) front[0] = front[0].without(contested);
-        if (killTheirs) front[1] = front[1].without(contested);
-        if (myLen == theirLen) {
-            unvisited[0] = unvisited[0].without(contested);
-            unvisited[1] = unvisited[1].without(contested);
+        if (turn <= kReleaseTurns) {
+            const Vec freed = (Vec::cell(myRelease.step(me.body)) | Vec::cell(theirRelease.step(enemy.body)))
+                                  .without(heads);
+            unvisited = unvisited | freed;
+            front0 = front0 | (freed & adjacent0);
+            front1 = front1 | (freed & adjacent1);
         }
-        const Vec taken = front[0] | front[1];
-        if (!taken.any()) {
-            // A body that is still leaving can open a way later.
-            if (turn >= horizon) break;
-            continue;
-        }
-        owned[0] = owned[0] | front[0];
-        owned[1] = owned[1] | front[1];
-        unvisited[0] = unvisited[0].without(taken);
-        unvisited[1] = unvisited[1].without(taken);
+
+        // Every cell either front reached is now spoken for, won or not.
+        const Vec reached = front0 | front1;
+        const Vec contested = front0 & front1;
+        unvisited = unvisited.without(reached);
+        if (Edge <= 0) front0 = front0.without(contested);
+        if (Edge >= 0) front1 = front1.without(contested);
+        owned0 = owned0 | front0;
+        owned1 = owned1 | front1;
+        // A body that is still leaving can open a way later, so look only from the horizon on.
+        if (turn >= horizon && !(front0 | front1).any()) break;
     }
 
-    out.mine = owned[0].count();
-    out.theirs = owned[1].count();
-    out.myFood = (owned[0] & food).count();
-    out.theirFood = (owned[1] & food).count();
+    Vec::count(owned0, owned1, out.mine, out.theirs);
+    Vec::count(owned0 & food, owned1 & food, out.myFood, out.theirFood);
     return out;
 }
 
@@ -146,24 +134,18 @@ double Evaluator::panic(int buffer) const {
     return panic_[std::min(buffer, kPanicEntries - 1)];
 }
 
-Territory Evaluator::territory(Position& pos, const Agent& me, const Agent& enemy) {
-    const Agent* agents[2] = {&me, &enemy};
-    int cell[2], piece[2];
-    for (int i = 0; i < 2; ++i) {
-        cell[i] = agents[i]->health < 100 ? agents[i]->body.tail() : -1;
-        piece[i] = cell[i] >= 0 ? pos.get(cell[i]) : kEmpty;
-    }
-    for (int c : cell) {
-        if (c >= 0) pos.assign(c, kEmpty);
-    }
-    const Territory result = flood(pos, me, enemy);
-    for (int i = 0; i < 2; ++i) {
-        if (cell[i] >= 0) pos.assign(cell[i], piece[i]);
-    }
-    return result;
+Territory Evaluator::territory(const Position& pos, const Agent& me, const Agent& enemy) {
+    Bits leaving;
+    if (me.health < 100) leaving.set(me.body.tail());
+    if (enemy.health < 100) leaving.set(enemy.body.tail());
+
+    const int edge = me.body.size() - enemy.body.size();
+    if (edge > 0) return flood<1>(pos, me, enemy, leaving);
+    if (edge < 0) return flood<-1>(pos, me, enemy, leaving);
+    return flood<0>(pos, me, enemy, leaving);
 }
 
-int Evaluator::evaluate(Position& pos, const Agent& me, const Agent& enemy) const {
+int Evaluator::evaluate(const Position& pos, const Agent& me, const Agent& enemy) const {
     if (me.health <= 0) return weights_.loss;
     if (enemy.health <= 0) return weights_.win;
 

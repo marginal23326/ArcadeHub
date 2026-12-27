@@ -32,9 +32,9 @@ public:
     explicit Evaluator(const Weights& weights);
 
     const Weights& weights() const { return weights_; }
-    int evaluate(Position& pos, const Agent& me, const Agent& enemy) const;
-    // Voronoi split with both tails about to leave. `pos` is restored on return.
-    static Territory territory(Position& pos, const Agent& me, const Agent& enemy);
+    int evaluate(const Position& pos, const Agent& me, const Agent& enemy) const;
+    // Voronoi split with both tails about to leave.
+    static Territory territory(const Position& pos, const Agent& me, const Agent& enemy);
 
 private:
     double panic(int buffer) const;

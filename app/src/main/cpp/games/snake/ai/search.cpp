@@ -53,30 +53,31 @@ int decidedScore(Result result, int depth, const Weights& w) {
 bool isDecided(int score, const Weights& w) { return std::abs(score) >= std::abs(w.win) / 10 * 9; }
 bool isProvenLoss(int score, const Weights& w) { return score < 0 && isDecided(score, w); }
 
-int saturate(int64_t v) {
-    return static_cast<int>(std::max<int64_t>(INT_MIN, std::min<int64_t>(INT_MAX, v)));
-}
+// Decided scores are left alone; the rest saturate instead of wrapping.
 int applyBonus(int score, int bonus, const Weights& w) {
-    return isDecided(score, w) ? score : saturate(static_cast<int64_t>(score) + bonus);
+    if (bonus == 0 || isDecided(score, w)) return score;
+    int out;
+    return __builtin_add_overflow(score, bonus, &out) ? (bonus > 0 ? INT_MAX : INT_MIN) : out;
 }
 int removeBonus(int bound, int bonus, const Weights& w) {
-    return isDecided(bound, w) ? bound : saturate(static_cast<int64_t>(bound) - bonus);
+    if (bonus == 0 || isDecided(bound, w)) return bound;
+    int out;
+    return __builtin_sub_overflow(bound, bonus, &out) ? (bonus > 0 ? INT_MIN : INT_MAX) : out;
 }
 
-// Larger the earlier the eat: `depth` is the plies still to search below it.
-int eatBonus(bool myAte, bool theirAte, int depth, const Weights& w) {
-    const int64_t reward =
-        static_cast<int64_t>(w.eatReward) * (100 + static_cast<int64_t>(w.eatUrgency) * depth) / 100;
-    return (static_cast<int>(myAte) - static_cast<int>(theirAte)) * static_cast<int>(reward);
+// Worth of an eat, larger the earlier it comes: `depth` is the plies still to search
+// below it. Divides in 32 bits when it can; 64-bit division is a slow call on ARMv7.
+int eatReward(int depth, const Weights& w) {
+    const int64_t percent =
+        static_cast<int64_t>(w.eatReward) * (100 + static_cast<int64_t>(w.eatUrgency) * depth);
+    const auto narrow = static_cast<int32_t>(percent);
+    return narrow == percent ? narrow / 100 : static_cast<int>(percent / 100);
+}
+int eatBonus(bool myAte, bool theirAte, int reward) {
+    return (static_cast<int>(myAte) - static_cast<int>(theirAte)) * reward;
 }
 
 }  // namespace
-
-struct Search::Undo {
-    int cell, original, oldHealth;
-    int popped = -1;
-    bool cleared = false;
-};
 
 Search::Search(const Evaluator& eval, const Zobrist& zobrist, Table& table)
     : eval_(eval), zobrist_(zobrist), table_(table) {}
@@ -89,16 +90,22 @@ bool Search::poll() {
     return aborted_;
 }
 
-MoveList Search::safeMoves(int side) const {
+// Occupied cells, less the tails that will have left when the heads arrive.
+Bits Search::blocked() const {
+    Bits cells = pos_->occupied();
+    for (const Agent* agent : agents_) {
+        const int tail = tailIfFreed(agent->body);
+        if (tail >= 0) cells.reset(tail);
+    }
+    return cells;
+}
+
+MoveList Search::safeMoves(int side, const Bits& blocked) const {
     MoveList list;
     const int head = agents_[side]->body.head();
-    const Bits occupied = pos_->occupied();
-    const int freed0 = tailIfFreed(agents_[0]->body);
-    const int freed1 = tailIfFreed(agents_[1]->body);
     for (int dir = 0; dir < 4; ++dir) {
         const int cell = kGeometry.step[head][dir];
-        if (cell < 0) continue;
-        if (occupied.test(cell) && cell != freed0 && cell != freed1) continue;
+        if (cell < 0 || blocked.test(cell)) continue;
         list.push({static_cast<uint8_t>(cell), static_cast<uint8_t>(dir)});
     }
     return list;
@@ -107,85 +114,88 @@ MoveList Search::safeMoves(int side) const {
 // The hint first, then history, then (only to split ties) nearer food and centre.
 void Search::order(MoveList& list, int head, const int* history, int hint) const {
     if (list.count < 2) return;
-    uint64_t keys[4];
-    bool tied = false;
+    // Ascending: 0 for the hint, then from the best history score down.
+    uint32_t rank[4];
     for (int i = 0; i < list.count; ++i) {
-        const Move m = list.moves[i];
-        const auto rank = static_cast<uint64_t>(static_cast<int64_t>(INT_MAX) - history[head * 4 + m.dir]);
-        const uint64_t key = static_cast<uint64_t>(m.dir != hint) << 56 | rank << 22;
-        for (int j = 0; j < i; ++j) tied |= keys[j] == key;
-        keys[i] = key;
+        const int dir = list.moves[i].dir;
+        rank[i] = dir == hint ? 0u : 0x80000000u - static_cast<uint32_t>(history[head * 4 + dir]);
     }
-    if (tied) {
-        int food[4] = {1000, 1000, 1000, 1000};
-        pos_->food.forEach([&](int cell) {
-            for (int i = 0; i < list.count; ++i) food[i] = std::min(food[i], manhattan(list.moves[i].cell, cell));
-        });
-        for (int i = 0; i < list.count; ++i) {
-            const int cell = list.moves[i].cell;
-            const int center =
-                std::abs(2 * kGeometry.x[cell] - kBoardSize) + std::abs(2 * kGeometry.y[cell] - kBoardSize);
-            keys[i] |= static_cast<uint64_t>(food[i]) << 11 | static_cast<uint64_t>(center);
+    // An insertion sort stops next to an equal key, so ties show up on the way.
+    uint32_t split[4] = {};
+    bool tied = false;
+    const auto sort = [&] {
+        for (int i = 1; i < list.count; ++i) {
+            for (int j = i; j > 0; --j) {
+                tied |= rank[j - 1] == rank[j];
+                if (rank[j - 1] < rank[j] || (rank[j - 1] == rank[j] && split[j - 1] <= split[j])) break;
+                std::swap(rank[j - 1], rank[j]);
+                std::swap(split[j - 1], split[j]);
+                std::swap(list.moves[j - 1], list.moves[j]);
+            }
         }
+    };
+    sort();
+    if (!tied) return;
+
+    int food[4] = {1000, 1000, 1000, 1000};
+    pos_->food.forEach([&](int cell) {
+        for (int i = 0; i < list.count; ++i) food[i] = std::min(food[i], manhattan(list.moves[i].cell, cell));
+    });
+    for (int i = 0; i < list.count; ++i) {
+        const int cell = list.moves[i].cell;
+        const int center =
+            std::abs(2 * kGeometry.x[cell] - kBoardSize) + std::abs(2 * kGeometry.y[cell] - kBoardSize);
+        split[i] = static_cast<uint32_t>(food[i]) << 11 | static_cast<uint32_t>(center);
     }
-    for (int i = 1; i < list.count; ++i) {
-        for (int j = i; j > 0 && keys[j - 1] > keys[j]; --j) {
-            std::swap(keys[j - 1], keys[j]);
-            std::swap(list.moves[j - 1], list.moves[j]);
-        }
-    }
+    sort();
 }
 
-uint64_t Search::makeMove(int side, Move move, uint64_t hash, Undo& undo) {
+uint64_t Search::makeMove(int side, Move move, uint64_t hash) {
     Position& pos = *pos_;
     Agent& agent = *agents_[side];
     const int cell = move.cell;
     const int original = pos.get(cell);
     const bool ate = original == kFood;
-    const int oldHealth = agent.health;
-    const int newHealth = ate ? Snake::kMaxHealth : oldHealth - 1;
+    const int health = ate ? Snake::kMaxHealth : agent.health - 1;
     const int piece = kMine + side;
 
-    hash ^= zobrist_.ofHealth(side, oldHealth) ^ zobrist_.ofHealth(side, newHealth) ^
-            zobrist_.ends(side, agent.body);
-    agent.health = newHealth;
+    hash ^= zobrist_.ofHealth(side, agent.health) ^ zobrist_.ofHealth(side, health) ^
+            zobrist_.ends(side, agent.body) ^ zobrist_.piece[cell][original] ^ zobrist_.piece[cell][piece];
+    agent.health = health;
     agent.body.pushFront(cell);
-    if (original != kEmpty) hash ^= zobrist_.piece[cell][original];
-    hash ^= zobrist_.piece[cell][piece];
-
-    undo = {cell, original, oldHealth};
     if (!ate) {
         const int tail = agent.body.popBack();
-        undo.popped = tail;
         if (tail != cell && pos.get(tail) == piece) {
             pos.remove(tail, piece);
             hash ^= zobrist_.piece[tail][piece];
-            undo.cleared = true;
         }
     }
-    pos.remove(cell, original);
-    pos.add(cell, piece);
+    pos.assign(cell, piece);
     return hash ^ zobrist_.ends(side, agent.body);
 }
 
-void Search::unmakeMove(int side, const Undo& undo) {
-    Position& pos = *pos_;
-    Agent& agent = *agents_[side];
-    pos.remove(undo.cell, kMine + side);
-    pos.add(undo.cell, undo.original);
-    if (undo.cleared) pos.add(undo.popped, kMine + side);
-    agent.body.popFront();
-    if (undo.popped >= 0) agent.body.pushBack(undo.popped);
-    agent.health = undo.oldHealth;
+Search::Saved Search::save() const {
+    return {pos_->food,
+            {pos_->bodies[0], pos_->bodies[1]},
+            {agents_[0]->body.mark(), agents_[1]->body.mark()},
+            {agents_[0]->health, agents_[1]->health}};
+}
+
+void Search::restore(const Saved& saved) {
+    pos_->food = saved.food;
+    for (int side = 0; side < 2; ++side) {
+        pos_->bodies[side] = saved.bodies[side];
+        agents_[side]->body.rewind(saved.marks[side]);
+        agents_[side]->health = saved.health[side];
+    }
 }
 
 int Search::searchTurn(Move mine, Move theirs, int depth, int alpha, int beta, uint64_t hash, int qDepth) {
-    Undo first, second;
-    hash = makeMove(0, mine, hash, first);
-    hash = makeMove(1, theirs, hash, second);
+    const Saved before = save();
+    hash = makeMove(0, mine, hash);
+    hash = makeMove(1, theirs, hash);
     const int score = node(depth, alpha, beta, hash, qDepth);
-    unmakeMove(1, second);
-    unmakeMove(0, first);
+    restore(before);
     return score;
 }
 
@@ -194,6 +204,7 @@ int Search::worstReply(const Reply& query, int& replyDir) {
     const Agent& me = *agents_[0];
     const Agent& enemy = *agents_[1];
     const bool myAte = pos_->food.test(query.mine.cell);
+    const int reward = eatReward(query.depth, w);
     const int count = query.replies->count;
 
     Move order[4];
@@ -218,7 +229,7 @@ int Search::worstReply(const Reply& query, int& replyDir) {
         if (result != Result::Continue) {
             score = decidedScore(result, query.depth, w);
         } else {
-            const int bonus = eatBonus(myAte, pos_->food.test(reply.cell), query.depth, w);
+            const int bonus = eatBonus(myAte, pos_->food.test(reply.cell), reward);
             score = searchTurn(query.mine, reply, query.depth - 1, removeBonus(query.alpha, bonus, w),
                                removeBonus(beta, bonus, w), query.hash, query.qDepth);
             if (aborted_) break;
@@ -239,7 +250,8 @@ bool Search::extendLeaf(int qDepth) const {
     const Body& theirs = agents_[1]->body;
     if (qDepth < kContactExtensions && manhattan(mine.head(), theirs.head()) <= kContactDistance) return true;
     if (mine.size() < kDenseLength || theirs.size() < kDenseLength) return false;
-    return safeMoves(0).count <= 2 || safeMoves(1).count <= 2;
+    const Bits closed = blocked();
+    return safeMoves(0, closed).count <= 2 || safeMoves(1, closed).count <= 2;
 }
 
 int Search::node(int depth, int alpha, int beta, uint64_t hash, int qDepth) {
@@ -276,8 +288,9 @@ int Search::node(int depth, int alpha, int beta, uint64_t hash, int qDepth) {
         return score;
     }
 
-    MoveList mine = safeMoves(0);
-    MoveList theirs = safeMoves(1);
+    const Bits closed = blocked();
+    MoveList mine = safeMoves(0, closed);
+    MoveList theirs = safeMoves(1, closed);
 
     if (mine.count == 0) {
         for (int i = 0; i < theirs.count; ++i) {
@@ -363,8 +376,9 @@ int Search::preferHopeful(const RootResult& root, uint64_t hash) {
     const int depth = rootDepth_;
     if (root.move < 0 || depth == 0 || !isProvenLoss(root.score, w)) return root.move;
 
-    const MoveList mine = safeMoves(0);
-    const MoveList theirs = safeMoves(1);
+    const Bits closed = blocked();
+    const MoveList mine = safeMoves(0, closed);
+    const MoveList theirs = safeMoves(1, closed);
     if (mine.count < 2 || theirs.count < 2) return root.move;
 
     MoveList candidates;
@@ -390,7 +404,7 @@ int Search::preferHopeful(const RootResult& root, uint64_t hash) {
                 score = decidedScore(result, depth, w);
                 hope += result == Result::Win ? 2 : result == Result::Draw ? 1 : 0;
             } else {
-                const int bonus = eatBonus(myAte, pos_->food.test(reply.cell), depth, w);
+                const int bonus = eatBonus(myAte, pos_->food.test(reply.cell), eatReward(depth, w));
                 const int child = searchTurn(move, reply, depth - 1, kScoreMin, kScoreMax, hash, 0);
                 if (aborted_) return root.move;
                 hope += isProvenLoss(child, w) ? 0 : child == w.draw ? 1 : 2;
@@ -421,7 +435,7 @@ RootResult Search::run(Position& pos, Agent& me, Agent& enemy, int maxDepth, Clo
 
     const uint64_t hash = zobrist_.hash(pos, me, enemy);
     const bool timed = deadline != Clock::time_point{};
-    const bool onlyMove = timed && safeMoves(0).count < 2;
+    const bool onlyMove = timed && safeMoves(0, blocked()).count < 2;
     const Weights& w = eval_.weights();
 
     RootResult done;

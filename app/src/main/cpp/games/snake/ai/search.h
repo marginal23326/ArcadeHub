@@ -58,7 +58,12 @@ private:
         uint64_t hash;
         int qDepth;
     };
-    struct Undo;
+    // Everything a turn changes, saved whole: copying back beats undoing it piece by piece.
+    struct Saved {
+        Bits food, bodies[2];
+        Body::Mark marks[2];
+        int health[2];
+    };
 
     int node(int depth, int alpha, int beta, uint64_t hash, int qDepth);
     int worstReply(const Reply& query, int& replyDir);
@@ -66,10 +71,12 @@ private:
     int preferHopeful(const RootResult& root, uint64_t hash);
     bool extendLeaf(int qDepth) const;
     bool poll();
-    MoveList safeMoves(int side) const;
+    Bits blocked() const;
+    MoveList safeMoves(int side, const Bits& blocked) const;
     void order(MoveList& list, int head, const int* history, int hint) const;
-    uint64_t makeMove(int side, Move move, uint64_t hash, Undo& undo);
-    void unmakeMove(int side, const Undo& undo);
+    uint64_t makeMove(int side, Move move, uint64_t hash);
+    Saved save() const;
+    void restore(const Saved& saved);
 
     const Evaluator& eval_;
     const Zobrist& zobrist_;

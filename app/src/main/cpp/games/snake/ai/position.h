@@ -31,20 +31,26 @@ inline int manhattan(int a, int b) {
 
 // Ring buffer of body cells, [0] = head.
 class Body {
+    // Not a character type, so writing a cell cannot alias the counters around it.
+    enum class Slot : uint8_t {};
+
 public:
+    // Enough to take back the pushes and pops made after it.
+    struct Mark {
+        unsigned head;
+        int size;
+        Slot tail;
+    };
+
     int size() const { return size_; }
-    int at(int i) const { return cells_[(head_ + i) & kMask]; }
-    int head() const { return cells_[head_]; }
+    int at(int i) const { return static_cast<int>(cells_[(head_ + i) & kMask]); }
+    int head() const { return static_cast<int>(cells_[head_]); }
     int tail() const { return at(size_ - 1); }
 
     void pushFront(int cell) {
         head_ = (head_ - 1) & kMask;
-        cells_[head_] = static_cast<uint8_t>(cell);
+        cells_[head_] = static_cast<Slot>(cell);
         ++size_;
-    }
-    void popFront() {
-        head_ = (head_ + 1) & kMask;
-        --size_;
     }
     int popBack() {
         const int cell = tail();
@@ -52,15 +58,22 @@ public:
         return cell;
     }
     void pushBack(int cell) {
-        cells_[(head_ + size_) & kMask] = static_cast<uint8_t>(cell);
+        cells_[(head_ + size_) & kMask] = static_cast<Slot>(cell);
         ++size_;
+    }
+    Mark mark() const { return {head_, size_, cells_[(head_ + size_ - 1) & kMask]}; }
+    void rewind(const Mark& m) {
+        head_ = m.head;
+        size_ = m.size;
+        // Later pushes to a very long body can wrap round onto the old tail.
+        cells_[(head_ + size_ - 1) & kMask] = m.tail;
     }
 
 private:
     static constexpr unsigned kMask = 127;
     static_assert(kCells + 2 <= kMask);
 
-    uint8_t cells_[kMask + 1];
+    Slot cells_[kMask + 1];
     unsigned head_ = 0;
     int size_ = 0;
 };

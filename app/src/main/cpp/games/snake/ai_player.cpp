@@ -4,7 +4,7 @@
 #include <memory>
 
 namespace {
-constexpr uint32_t kMaxTableEntries = 1u << 18;  // 6 MB, for a 1 GB television
+constexpr uint32_t kMaxTableEntries = 1u << 18;  // 4 MB, for a 1 GB television
 }
 
 AiPlayer::AiPlayer() : thread_(&AiPlayer::run, this) {}
