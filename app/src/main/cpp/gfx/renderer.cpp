@@ -369,6 +369,53 @@ void Renderer::line(Vec2 a, Vec2 b, float width, Color color) {
     fillDevice(points, n, color.alpha(state_.opacity));
 }
 
+void Renderer::sprite(const AtlasSprite& s, Vec2 center, float halfX, float halfY, float angle,
+                      Color color) {
+    color = color.alpha(state_.opacity);
+    if (color.a == 0 || halfX <= 0.0f || halfY <= 0.0f || s.extent == 0) return;
+    reserve(4);
+    // The cell is a little wider than the shape, so its soft edge is not cut.
+    const float grow = static_cast<float>(s.cell) / s.extent * state_.scale;
+    const Vec2 c = toDevice(center);
+    Vec2 right{halfX * grow, 0.0f};
+    Vec2 down{0.0f, halfY * grow};
+    if (angle != 0.0f) {
+        const Vec2 dir = fromAngle(angle);
+        right = dir * (halfX * grow);
+        down = Vec2{-dir.y, dir.x} * (halfY * grow);
+    }
+
+    const float du = 65535.0f / font_.atlasWidth;
+    const float dv = 65535.0f / font_.atlasHeight;
+    const auto u0 = static_cast<uint16_t>(s.x * du + 0.5f);
+    const auto v0 = static_cast<uint16_t>(s.y * dv + 0.5f);
+    const auto u1 = static_cast<uint16_t>((s.x + s.cell) * du + 0.5f);
+    const auto v1 = static_cast<uint16_t>((s.y + s.cell) * dv + 0.5f);
+    const uint8_t r = color.r * color.a / 255, g = color.g * color.a / 255,
+                  b = color.b * color.a / 255;
+
+    const int base = static_cast<int>(vertices_.size());
+    const Vec2 p0 = c - right - down, p1 = c + right - down, p2 = c + right + down,
+               p3 = c - right + down;
+    vertices_.push_back({p0.x, p0.y, u0, v0, r, g, b, color.a});
+    vertices_.push_back({p1.x, p1.y, u1, v0, r, g, b, color.a});
+    vertices_.push_back({p2.x, p2.y, u1, v1, r, g, b, color.a});
+    vertices_.push_back({p3.x, p3.y, u0, v1, r, g, b, color.a});
+    quadIndices(base, base + 1, base + 2, base + 3);
+}
+
+void Renderer::ellipse(Vec2 center, float radiusX, float radiusY, Color color, float angle) {
+    // The smallest disc that is not stretched much, to keep the edge one pixel wide.
+    const float diameter = 2.0f * std::max(radiusX, radiusY) * state_.scale;
+    int size = Font::kDiscs - 1;
+    while (size > 0 && diameter > font_.discs[size].extent * 1.3f) --size;
+    sprite(font_.discs[size], center, radiusX, radiusY, angle, color);
+}
+
+void Renderer::glow(Vec2 center, float radius, Color color) {
+    sprite(font_.glow, center, radius, radius, 0.0f, color);
+}
+
 void Renderer::polygon(const Vec2* points, int count, Color color) {
     Vec2 device[kMaxPoints];
     count = std::min(count, kMaxPoints);

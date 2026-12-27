@@ -5,6 +5,7 @@
 #include "games/block_stack/block_stack_screen.h"
 #include "games/echo_runner/echo_runner_screen.h"
 #include "games/hub/hub_screen.h"
+#include "games/jelly_jar/jelly_jar_screen.h"
 #include "games/orbit_hop/orbit_hop_screen.h"
 #include "games/snake/snake_screen.h"
 #include "ui/theme.h"
@@ -14,6 +15,7 @@ namespace {
 std::unique_ptr<Screen> makeScreen(ScreenId id, App& app) {
     switch (id) {
         case ScreenId::Hub: return std::make_unique<HubScreen>(app);
+        case ScreenId::JellyJar: return std::make_unique<JellyJarScreen>(app);
         case ScreenId::BlockStack: return std::make_unique<BlockStackScreen>(app);
         case ScreenId::EchoRunner: return std::make_unique<EchoRunnerScreen>(app);
         case ScreenId::OrbitHop: return std::make_unique<OrbitHopScreen>(app);
@@ -31,6 +33,7 @@ constexpr SfxFile kSounds[] = {
     {Sfx::Select, "sfx/select.wav"},       {Sfx::Error, "sfx/error.wav"},
     {Sfx::Place, "sfx/place.wav"},         {Sfx::Perfect, "sfx/perfect.wav"},
     {Sfx::Swoosh, "sfx/swoosh.wav"},       {Sfx::Attach, "sfx/attach.wav"},
+    {Sfx::Pop, "sfx/pop.wav"},
     {Sfx::GameOver1, "sfx/gameover1.wav"}, {Sfx::GameOver2, "sfx/gameover2.wav"},
     {Sfx::GameOver3, "sfx/gameover3.wav"}, {Sfx::GameOver4, "sfx/gameover4.wav"},
 };

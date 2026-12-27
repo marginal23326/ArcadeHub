@@ -4,7 +4,7 @@
 
 class Renderer;
 
-enum class ScreenId { Hub, BlockStack, EchoRunner, OrbitHop, Snake };
+enum class ScreenId { Hub, JellyJar, BlockStack, EchoRunner, OrbitHop, Snake };
 
 class Screen {
 public:

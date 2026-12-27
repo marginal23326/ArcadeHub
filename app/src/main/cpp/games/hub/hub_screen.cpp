@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "games/block_stack/iso_block.h"
+#include "games/jelly_jar/jelly_art.h"
 #include "ui/widgets.h"
 
 namespace {
@@ -12,23 +13,38 @@ int lastSelected = 0;  // the menu reopens on the game that was just played
 struct Entry {
     ScreenId screen;
     const char* name;
-    const char* tagline;
+    const char* tagline[2];
     Color accent;
     const char* bestKey;
 };
 
 constexpr Entry kEntries[] = {
-    {ScreenId::BlockStack, "Block Stack", "Build it high and straight", theme::kBlockStack,
+    {ScreenId::JellyJar, "Jelly Jar", {"Merge twins into", "giant jellies"}, theme::kJellyJar,
+     "JELLY_HIGHSCORE"},
+    {ScreenId::BlockStack, "Block Stack", {"Build it high", "and straight"}, theme::kBlockStack,
      "BS_HIGHSCORE_LINEAR"},
-    {ScreenId::EchoRunner, "Echo Runner", "Switch between worlds", theme::kEchoRunner,
+    {ScreenId::EchoRunner, "Echo Runner", {"Switch between", "worlds"}, theme::kEchoRunner,
      "ECHO_HIGHSCORE"},
-    {ScreenId::OrbitHop, "Orbit Hop", "Slingshot to the stars", theme::kOrbitHop,
+    {ScreenId::OrbitHop, "Orbit Hop", {"Slingshot to", "the stars"}, theme::kOrbitHop,
      "ORBIT_HIGHSCORE"},
     // Snake keeps a best per setup, so it has no single number to show here.
-    {ScreenId::Snake, "Neon Snake", "Outlast the rival snake", theme::kSnake, nullptr},
+    {ScreenId::Snake, "Neon Snake", {"Outlast the", "rival snake"}, theme::kSnake, nullptr},
 };
 
 // Small animated illustrations, drawn in a 340 x 320 box centred on (0, 0).
+
+void drawJellyArt(Renderer& r, float time) {
+    const float hop = std::fabs(std::sin(time * 3.0f));
+    jelly::Face face;
+    face.look = {0.5f, -0.6f};
+    jelly::draw(r, {-78, 76}, 82, 8, face);
+    face.look = {-0.5f, -0.7f};
+    jelly::draw(r, {76, 92}, 66, 5, face);
+    jelly::draw(r, {20, -6}, 44, 3, face);
+    face.look = {0.0f, 0.8f};
+    face.squash = -0.08f * hop;
+    jelly::draw(r, {20, -116 + hop * 22.0f}, 44, 3, face);
+}
 
 void drawStackArt(Renderer& r, float time) {
     const Vec2 origin{0.0f, 20.0f};
@@ -84,9 +100,10 @@ void drawSnakeArt(Renderer& r, float time) {
     r.circle({120, 72}, 15.0f + std::sin(time * 4.0f) * 2.0f, theme::kDanger);
 }
 
-constexpr float kCardWidth = 390.0f;
+constexpr float kCardWidth = 312.0f;
 constexpr float kCardHeight = 560.0f;
-constexpr float kCardGap = 40.0f;
+constexpr float kCardGap = 30.0f;
+constexpr float kArtScale = 0.8f;  // the illustrations are drawn for a 340 unit box
 constexpr float kCardTop = 232.0f;
 constexpr float kLeft = 120.0f;
 
@@ -113,13 +130,15 @@ void HubScreen::drawCard(Renderer& r, int index) {
     r.scale(1.0f + 0.04f * focus, {card.cx(), card.cy()});
 
     r.roundRect(card, theme::kRadius, mix(theme::kSurface, theme::kSurfaceHigh, focus));
-    const Rect art{card.x + 16, card.y + 16, card.w - 32, 340};
+    const Rect art{card.x + 14, card.y + 14, card.w - 28, 320};
     r.roundRect(art, theme::kRadius - 10, theme::kBackground);
 
     r.push();
     r.translate(art.cx(), art.cy());
+    r.scale(kArtScale, {0.0f, 0.0f});
     const float time = focus > 0.5f ? time_ : 0.6f;  // only the focused card moves
     switch (entry.screen) {
+        case ScreenId::JellyJar: drawJellyArt(r, time); break;
         case ScreenId::BlockStack: drawStackArt(r, time); break;
         case ScreenId::EchoRunner: drawEchoArt(r, time); break;
         case ScreenId::OrbitHop: drawOrbitArt(r, time); break;
@@ -127,12 +146,13 @@ void HubScreen::drawCard(Renderer& r, int index) {
     }
     r.pop();
 
-    r.text(TextStyle::Heading, entry.name, card.x + 32, card.y + 414, theme::kText);
-    r.text(TextStyle::Caption, entry.tagline, card.x + 32, card.y + 462, theme::kTextDim);
+    r.text(TextStyle::Label, entry.name, card.x + 24, card.y + 386, theme::kText);
+    r.text(TextStyle::Caption, entry.tagline[0], card.x + 24, card.y + 434, theme::kTextDim);
+    r.text(TextStyle::Caption, entry.tagline[1], card.x + 24, card.y + 466, theme::kTextDim);
     char text[32];
     if (entry.bestKey) {
         std::snprintf(text, sizeof(text), "Best %d", app_.save().get(entry.bestKey));
-        r.text(TextStyle::Body, text, card.x + 32, card.y + 520, entry.accent);
+        r.text(TextStyle::Body, text, card.x + 24, card.y + 522, entry.accent);
     }
 
     if (focus > 0.01f) {

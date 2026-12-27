@@ -22,6 +22,13 @@ struct FontFace {
     const Glyph* find(uint32_t codepoint) const;
 };
 
+// A square cell of the atlas holding a generated shape.
+struct AtlasSprite {
+    uint16_t x = 0, y = 0;
+    uint16_t cell = 0;    // width of the cell in texels
+    uint16_t extent = 0;  // width of the shape inside it
+};
+
 // Pre-rasterised glyph atlas (assets/font.bin). Contains a white block at the
 // origin so that solid shapes and text can share one texture and draw call.
 struct Font {
@@ -30,7 +37,16 @@ struct Font {
     std::vector<uint8_t> pixels;  // 8-bit coverage
     FontFace faces[static_cast<int>(TextStyle::Count)];
 
+    // Smooth discs at three sizes (large first) and a soft radial glow. They are
+    // drawn into free rows of the atlas at load, so sprites batch with text.
+    static constexpr int kDiscs = 3;
+    AtlasSprite discs[kDiscs];
+    AtlasSprite glow;
+
     bool parse(const std::vector<uint8_t>& data);
+
+private:
+    void addSprites();
 };
 
 // Decodes one UTF-8 code point and advances the cursor.

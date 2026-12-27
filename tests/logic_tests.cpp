@@ -10,6 +10,7 @@
 
 #include "games/block_stack/block_stack_game.h"
 #include "games/echo_runner/echo_runner_game.h"
+#include "games/jelly_jar/jelly_jar_game.h"
 #include "games/orbit_hop/orbit_hop_game.h"
 #include "games/snake/ai/engine.h"
 #include "games/snake/snake_game.h"
@@ -196,6 +197,61 @@ static void testEchoRunnerIsWinnable() {
     }
 }
 
+static void settle(JellyJarGame& game, int frames) {
+    for (int i = 0; i < frames; ++i) game.update(1.0f / 60.0f);
+}
+
+static void testJellyJarRules() {
+    // A deal that starts with two of the smallest jellies.
+    Rng rng(1);
+    JellyJarGame game;
+    do { game.reset(rng); } while (game.next() != 0);
+
+    float x = 200.0f;
+    int partner = 0;
+    const float radius = JellyJarGame::tierRadius(0);
+    CHECK(game.landingY(x, radius, &partner) == JellyJarGame::kHeight - radius && partner == -1);
+    CHECK(game.drop(x, rng));
+    CHECK(!game.drop(x, rng));  // still reloading
+    settle(game, 90);
+    CHECK(game.count() == 1 && game.score() == 0);
+    game.landingY(x, radius, &partner);
+    CHECK(partner == 0);
+
+    CHECK(game.drop(x, rng));
+    settle(game, 120);
+    CHECK(game.count() == 1 && game.biggest() == 1);
+    CHECK(game.score() == JellyJarGame::tierPoints(1));
+    CHECK(!game.shake(rng));  // one merge does not fill the meter
+    CHECK(!game.over());
+}
+
+// Careless play must end a run, and the jar must hold its jellies until then.
+static void testJellyJarFills() {
+    for (uint32_t seed = 1; seed <= 25; ++seed) {
+        Rng rng(seed);
+        JellyJarGame game;
+        game.reset(rng);
+        bool contained = true;
+        int frame = 0;
+        for (; frame < 60 * 900 && !game.over(); ++frame) {
+            if (game.ready()) game.drop(rng.range(0.0f, JellyJarGame::kWidth), rng);
+            game.shake(rng);
+            // Uneven frame times, as on a real device.
+            game.update(frame % 7 == 0 ? 0.05f : 1.0f / 60.0f);
+            for (int i = 0; i < JellyJarGame::kCapacity; ++i) {
+                const Jelly& j = game.jellies()[i];
+                if (!j.alive) continue;
+                contained = contained && j.position.x >= 0.0f && j.position.x <= JellyJarGame::kWidth &&
+                            j.position.y <= JellyJarGame::kHeight && j.position.y > -300.0f;
+            }
+        }
+        CHECK(contained);
+        CHECK(game.over());
+        CHECK(game.biggest() >= 5 && game.score() > 0);
+    }
+}
+
 static void testSaveData() {
     const char* path = "logic_tests.sav";
     const char* legacy = "logic_tests.xml";
@@ -226,6 +282,8 @@ int main() {
     testBlockStack();
     testOrbitHopIsWinnable();
     testEchoRunnerIsWinnable();
+    testJellyJarRules();
+    testJellyJarFills();
     testSaveData();
     std::printf(failures ? "%d checks failed\n" : "all tests passed\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

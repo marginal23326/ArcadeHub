@@ -56,6 +56,9 @@ public:
     void arc(Vec2 center, float radius, float thickness, float start, float sweep, Color color,
              bool roundCaps = false);
     void line(Vec2 a, Vec2 b, float width, Color color);  // round caps
+    // Textured quads: far cheaper than circle() when there are many of them.
+    void ellipse(Vec2 center, float radiusX, float radiusY, Color color, float angle = 0.0f);
+    void glow(Vec2 center, float radius, Color color);  // soft, fades to nothing
     void polygon(const Vec2* points, int count, Color color);  // convex
     void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color);
 
@@ -88,6 +91,8 @@ private:
                       float halfWidth, Color color);
     int cornerSegments(float deviceRadius) const;
     int contour(const Rect& r, float radius, Vec2* points, Vec2* normals) const;
+    void sprite(const AtlasSprite& s, Vec2 center, float halfX, float halfY, float angle,
+                Color color);  // half sizes of the shape, design units
     void flush();
 
     Font font_;

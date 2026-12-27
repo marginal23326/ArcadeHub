@@ -12,7 +12,7 @@ public:
     void onKey(Key key, bool down) override;
 
 private:
-    static constexpr int kGames = 4;
+    static constexpr int kGames = 5;
 
     void drawCard(Renderer& r, int index);
 

@@ -14,6 +14,9 @@ set(ARCADEHUB_CORE_SOURCES
     ui/game_screen.cpp
     ui/widgets.cpp
     games/hub/hub_screen.cpp
+    games/jelly_jar/jelly_art.cpp
+    games/jelly_jar/jelly_jar_game.cpp
+    games/jelly_jar/jelly_jar_screen.cpp
     games/block_stack/block_stack_game.cpp
     games/block_stack/block_stack_screen.cpp
     games/echo_runner/echo_runner_game.cpp

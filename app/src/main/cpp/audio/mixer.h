@@ -6,7 +6,7 @@
 #include <vector>
 
 enum class Sfx {
-    Select, Error, Place, Perfect, Swoosh, Attach,
+    Select, Error, Place, Perfect, Swoosh, Attach, Pop,
     GameOver1, GameOver2, GameOver3, GameOver4,
     Count
 };
