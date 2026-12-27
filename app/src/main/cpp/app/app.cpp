@@ -4,6 +4,7 @@
 
 #include "games/block_stack/block_stack_screen.h"
 #include "games/echo_runner/echo_runner_screen.h"
+#include "games/emberdeep/ember_screen.h"
 #include "games/hub/hub_screen.h"
 #include "games/jelly_jar/jelly_jar_screen.h"
 #include "games/orbit_hop/orbit_hop_screen.h"
@@ -20,6 +21,7 @@ std::unique_ptr<Screen> makeScreen(ScreenId id, App& app) {
         case ScreenId::EchoRunner: return std::make_unique<EchoRunnerScreen>(app);
         case ScreenId::OrbitHop: return std::make_unique<OrbitHopScreen>(app);
         case ScreenId::Snake: return std::make_unique<SnakeScreen>(app);
+        case ScreenId::Emberdeep: return std::make_unique<EmberScreen>(app);
     }
     return std::make_unique<HubScreen>(app);
 }

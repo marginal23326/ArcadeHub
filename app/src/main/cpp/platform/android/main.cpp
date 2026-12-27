@@ -61,8 +61,15 @@ bool mapKey(int32_t code, Key& key) {
         case AKEYCODE_ESCAPE:
         case AKEYCODE_BUTTON_B: key = Key::Back; return true;
         case AKEYCODE_MENU: key = Key::Menu; return true;
-        default: return false;
+        default: break;
     }
+    // Number keys, from the top row or a number pad.
+    int digit = -1;
+    if (code >= AKEYCODE_0 && code <= AKEYCODE_9) digit = code - AKEYCODE_0;
+    if (code >= AKEYCODE_NUMPAD_0 && code <= AKEYCODE_NUMPAD_9) digit = code - AKEYCODE_NUMPAD_0;
+    if (digit < 0) return false;
+    key = static_cast<Key>(static_cast<int>(Key::Num0) + digit);
+    return true;
 }
 
 struct NativeApp {

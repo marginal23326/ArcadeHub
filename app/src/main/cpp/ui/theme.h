@@ -16,6 +16,7 @@ inline constexpr Color kDanger = rgb(0xFB7185);
 inline constexpr Color kGold = rgb(0xFCD34D);
 
 // One accent per game.
+inline constexpr Color kEmberdeep = rgb(0xFF7A45);
 inline constexpr Color kJellyJar = rgb(0xF472B6);
 inline constexpr Color kBlockStack = rgb(0xFFB547);
 inline constexpr Color kEchoRunner = rgb(0xA78BFA);

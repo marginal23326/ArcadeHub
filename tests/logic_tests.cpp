@@ -2,6 +2,7 @@
 //
 //   c++ -std=c++17 -Iapp/src/main/cpp tests/logic_tests.cpp
 //       app/src/main/cpp/games/*/*_game.cpp app/src/main/cpp/games/snake/snake_maps.cpp
+//       app/src/main/cpp/games/emberdeep/ember_{world,combat,boss}.cpp
 //       app/src/main/cpp/games/snake/ai/*.cpp app/src/main/cpp/storage/save_data.cpp
 //       -o logic_tests && ./logic_tests
 
@@ -10,6 +11,7 @@
 
 #include "games/block_stack/block_stack_game.h"
 #include "games/echo_runner/echo_runner_game.h"
+#include "games/emberdeep/ember_game.h"
 #include "games/jelly_jar/jelly_jar_game.h"
 #include "games/orbit_hop/orbit_hop_game.h"
 #include "games/snake/ai/engine.h"
@@ -298,6 +300,39 @@ static void testSaveData() {
     std::remove(legacy);
 }
 
+// Every cave has to hold what a run needs, and survive being saved and resumed.
+static void testEmberdeep() {
+    static EmberGame game;
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        game.newRun(seed);
+        int found[7] = {};
+        for (const Chest& c : game.world().chests()) ++found[static_cast<int>(c.loot)];
+        CHECK(found[static_cast<int>(Loot::Slam)] == 1);
+        CHECK(found[static_cast<int>(Loot::Dash)] == 1);
+        CHECK(found[static_cast<int>(Loot::Ward)] == 1);
+        CHECK(found[static_cast<int>(Loot::Hush)] == 1);
+        CHECK(found[static_cast<int>(Loot::Lance)] == 1);
+        CHECK(game.world().chests().size() <= 64);
+        CHECK(game.world().cracks().size() <= 64);
+        CHECK(game.world().lanterns().size() <= 32);
+    }
+
+    // Stand about for a while, then check a save brings the same run back.
+    game.newRun(11);
+    for (int i = 0; i < 600; ++i) game.update(1.0f / 60.0f, i / 90 % 2 ? 1 : -1, false);
+    SaveData save;
+    CHECK(!EmberGame::hasSave(save));
+    game.store(save);
+    CHECK(EmberGame::hasSave(save));
+    static EmberGame loaded;
+    CHECK(loaded.load(save));
+    CHECK(loaded.glim() == game.glim());
+    CHECK(loaded.maxHp() == game.maxHp());
+    CHECK(loaded.world().chests().size() == game.world().chests().size());
+    EmberGame::clearSave(save);
+    CHECK(!EmberGame::hasSave(save));
+}
+
 int main() {
     testSnakeRules();
     testSnakeMaps();
@@ -309,6 +344,7 @@ int main() {
     testJellyJarRules();
     testJellyJarFills();
     testSaveData();
+    testEmberdeep();
     std::printf(failures ? "%d checks failed\n" : "all tests passed\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

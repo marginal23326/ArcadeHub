@@ -27,10 +27,7 @@ void GameScreen::onKey(Key key, bool down) {
     Mixer& mixer = app_.mixer();
     if (phase_ == Phase::Playing) {
         if (key == Key::Back) {
-            if (down) {
-                setPhase(Phase::Paused);
-                mixer.play(Sfx::Select);
-            }
+            if (down) pause();
         } else {
             playKey(key, down);
         }
@@ -41,7 +38,7 @@ void GameScreen::onKey(Key key, bool down) {
     switch (phase_) {
         case Phase::Ready:
             if (key == Key::Ok) {
-                beginRun();
+                if (mayStart()) beginRun();
             } else if (key == Key::Back) {
                 mixer.play(Sfx::Select);
                 app_.open(ScreenId::Hub);
@@ -50,7 +47,7 @@ void GameScreen::onKey(Key key, bool down) {
             }
             break;
         case Phase::Paused:
-            if (key == Key::Ok) {
+            if (resumes(key)) {
                 setPhase(Phase::Playing);
                 mixer.play(Sfx::Select);
             } else if (key == Key::Back) {
@@ -74,8 +71,16 @@ void GameScreen::onKey(Key key, bool down) {
     }
 }
 
+void GameScreen::pause() {
+    if (phase_ != Phase::Playing) return;
+    setPhase(Phase::Paused);
+    app_.mixer().play(Sfx::Select);
+    onPause();
+}
+
 void GameScreen::onSuspend() {
     if (phase_ == Phase::Playing) setPhase(Phase::Paused);
+    if (phase_ == Phase::Paused) onPause();
     commitBest();
 }
 
@@ -148,6 +153,13 @@ void GameScreen::drawOver(Renderer& r) {
     }
 }
 
+void GameScreen::drawPause(Renderer& r) {
+    const Rect card = drawModal(r, 640.0f, 320.0f);
+    r.text(TextStyle::Heading, "Paused", card.cx(), card.y + 112.0f, theme::kText, Align::Center);
+    r.text(TextStyle::Body, title_, card.cx(), card.y + 172.0f, theme::kTextDim, Align::Center);
+    ui::hints(r, card.cx(), card.bottom() - 60.0f, {{"OK", "Resume"}, {"BACK", "Quit run"}});
+}
+
 void GameScreen::draw(Renderer& r) {
     drawWorld(r);
     switch (phase_) {
@@ -157,16 +169,10 @@ void GameScreen::draw(Renderer& r) {
         case Phase::Playing:
             drawHud(r);
             break;
-        case Phase::Paused: {
+        case Phase::Paused:
             drawHud(r);
-            const Rect card = drawModal(r, 640.0f, 320.0f);
-            r.text(TextStyle::Heading, "Paused", card.cx(), card.y + 112.0f, theme::kText,
-                   Align::Center);
-            r.text(TextStyle::Body, title_, card.cx(), card.y + 172.0f, theme::kTextDim,
-                   Align::Center);
-            ui::hints(r, card.cx(), card.bottom() - 60.0f, {{"OK", "Resume"}, {"BACK", "Quit run"}});
+            drawPause(r);
             break;
-        }
         case Phase::Over:
             drawHud(r);
             drawOver(r);

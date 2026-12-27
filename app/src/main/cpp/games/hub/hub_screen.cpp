@@ -1,8 +1,10 @@
 #include "games/hub/hub_screen.h"
 
 #include <cstdio>
+#include <iterator>
 
 #include "games/block_stack/iso_block.h"
+#include "games/emberdeep/ember_art.h"
 #include "games/jelly_jar/jelly_art.h"
 #include "ui/widgets.h"
 
@@ -13,22 +15,23 @@ int lastSelected = 0;  // the menu reopens on the game that was just played
 struct Entry {
     ScreenId screen;
     const char* name;
-    const char* tagline[2];
+    const char* tagline;
     Color accent;
     const char* bestKey;
 };
 
 constexpr Entry kEntries[] = {
-    {ScreenId::JellyJar, "Jelly Jar", {"Merge twins into", "giant jellies"}, theme::kJellyJar,
+    {ScreenId::Emberdeep, "Emberdeep", "Explore the living caves", theme::kEmberdeep, "DEEP_BEST"},
+    {ScreenId::JellyJar, "Jelly Jar", "Merge twins into giant jellies", theme::kJellyJar,
      "JELLY_HIGHSCORE"},
-    {ScreenId::BlockStack, "Block Stack", {"Build it high", "and straight"}, theme::kBlockStack,
+    {ScreenId::BlockStack, "Block Stack", "Build it high and straight", theme::kBlockStack,
      "BS_HIGHSCORE_LINEAR"},
-    {ScreenId::EchoRunner, "Echo Runner", {"Switch between", "worlds"}, theme::kEchoRunner,
+    {ScreenId::EchoRunner, "Echo Runner", "Switch between worlds", theme::kEchoRunner,
      "ECHO_HIGHSCORE"},
-    {ScreenId::OrbitHop, "Orbit Hop", {"Slingshot to", "the stars"}, theme::kOrbitHop,
+    {ScreenId::OrbitHop, "Orbit Hop", "Slingshot to the stars", theme::kOrbitHop,
      "ORBIT_HIGHSCORE"},
     // Snake keeps a best per setup, so it has no single number to show here.
-    {ScreenId::Snake, "Neon Snake", {"Outlast the", "rival snake"}, theme::kSnake, nullptr},
+    {ScreenId::Snake, "Neon Snake", "Outlast the rival snake", theme::kSnake, nullptr},
 };
 
 // Small animated illustrations, drawn in a 340 x 320 box centred on (0, 0).
@@ -44,6 +47,30 @@ void drawJellyArt(Renderer& r, float time) {
     face.look = {0.0f, 0.8f};
     face.squash = -0.08f * hop;
     jelly::draw(r, {20, -116 + hop * 22.0f}, 44, 3, face);
+}
+
+void drawEmberArt(Renderer& r, float time) {
+    const ember::Biome& cave = ember::biome(0);
+    r.glow({-30.0f, 20.0f}, 170.0f, theme::kEmberdeep.alpha(0.35f));
+    r.rect({-160.0f, 96.0f, 320.0f, 56.0f}, cave.rock);
+    r.rect({-160.0f, 96.0f, 320.0f, 10.0f}, cave.edge);
+    r.roundRect({52.0f, -28.0f, 108.0f, 18.0f}, 9.0f, cave.edge);
+    for (int i = 0; i < 4; ++i) {
+        const float x = -150.0f + i * 92.0f;
+        const Vec2 rock[3] = {{x, -150.0f}, {x + 54.0f, -150.0f}, {x + 27.0f, -100.0f + (i % 2) * 28.0f}};
+        r.polygon(rock, 3, cave.rock);
+    }
+    ember::HeroPose pose;
+    r.push();
+    r.translate(-56.0f, 96.0f - std::fabs(std::sin(time * 2.4f)) * 30.0f);
+    r.scale(1.5f, {0.0f, 0.0f});
+    ember::drawHero(r, {0.0f, 0.0f}, pose, time);
+    r.pop();
+    Enemy foe;
+    foe.foe = Foe::Flyer;
+    foe.position = {1.7f, -1.35f + std::sin(time * 3.0f) * 0.12f};
+    foe.facing = -1;
+    ember::drawFoe(r, foe, 1, time);
 }
 
 void drawStackArt(Renderer& r, float time) {
@@ -100,17 +127,25 @@ void drawSnakeArt(Renderer& r, float time) {
     r.circle({120, 72}, 15.0f + std::sin(time * 4.0f) * 2.0f, theme::kDanger);
 }
 
-constexpr float kCardWidth = 312.0f;
-constexpr float kCardHeight = 560.0f;
-constexpr float kCardGap = 30.0f;
-constexpr float kArtScale = 0.8f;  // the illustrations are drawn for a 340 unit box
-constexpr float kCardTop = 232.0f;
+// The menu is a grid: more games simply add rows, and it scrolls two at a time.
+constexpr int kGames = static_cast<int>(std::size(kEntries));
+constexpr int kColumns = 3;
+constexpr int kRowsShown = 2;
+constexpr int kRows = (kGames + kColumns - 1) / kColumns;
+constexpr float kCardWidth = 538.0f;
+constexpr float kCardHeight = 366.0f;
+constexpr float kCardGap = 33.0f;
+constexpr float kArtHeight = 236.0f;
+constexpr float kArtScale = 0.72f;  // the illustrations are drawn for a 340 x 320 box
+constexpr float kGridTop = 214.0f;
 constexpr float kLeft = 120.0f;
 
 }  // namespace
 
 HubScreen::HubScreen(App& app) : app_(app), selected_(lastSelected) {
+    static_assert(kGames <= kMaxGames, "raise HubScreen::kMaxGames");
     focus_[selected_] = 1.0f;
+    scroll_ = static_cast<float>(std::max(0, selected_ / kColumns - (kRowsShown - 1)));
 }
 
 void HubScreen::update(float dt) {
@@ -118,19 +153,30 @@ void HubScreen::update(float dt) {
     for (int i = 0; i < kGames; ++i) {
         focus_[i] = approach(focus_[i], i == selected_ && !onSettings_ ? 1.0f : 0.0f, 16.0f, dt);
     }
+    // Scroll only as far as it takes to keep the cursor on screen.
+    const int row = selected_ / kColumns;
+    float first = std::round(scroll_);
+    first = clampf(first, static_cast<float>(row - (kRowsShown - 1)), static_cast<float>(row));
+    scroll_ = approach(scroll_, first, 14.0f, dt);
 }
 
 void HubScreen::drawCard(Renderer& r, int index) {
     const Entry& entry = kEntries[index];
     const float focus = focus_[index];
-    const Rect card{kLeft + index * (kCardWidth + kCardGap), kCardTop, kCardWidth, kCardHeight};
+    const float row = index / kColumns - scroll_;
+    // Rows beyond the page fade out as they leave.
+    const float shown = saturate(1.0f - std::max(-row, row - (kRowsShown - 1)) * 1.6f);
+    if (shown <= 0.0f) return;
+    const Rect card{kLeft + index % kColumns * (kCardWidth + kCardGap),
+                    kGridTop + row * (kCardHeight + kCardGap), kCardWidth, kCardHeight};
 
     r.push();
-    r.translate(0.0f, -14.0f * focus);
-    r.scale(1.0f + 0.04f * focus, {card.cx(), card.cy()});
+    r.fade(shown);
+    r.translate(0.0f, -8.0f * focus);
+    r.scale(1.0f + 0.03f * focus, {card.cx(), card.cy()});
 
     r.roundRect(card, theme::kRadius, mix(theme::kSurface, theme::kSurfaceHigh, focus));
-    const Rect art{card.x + 14, card.y + 14, card.w - 28, 320};
+    const Rect art{card.x + 14, card.y + 14, card.w - 28, kArtHeight};
     r.roundRect(art, theme::kRadius - 10, theme::kBackground);
 
     r.push();
@@ -138,6 +184,7 @@ void HubScreen::drawCard(Renderer& r, int index) {
     r.scale(kArtScale, {0.0f, 0.0f});
     const float time = focus > 0.5f ? time_ : 0.6f;  // only the focused card moves
     switch (entry.screen) {
+        case ScreenId::Emberdeep: drawEmberArt(r, time); break;
         case ScreenId::JellyJar: drawJellyArt(r, time); break;
         case ScreenId::BlockStack: drawStackArt(r, time); break;
         case ScreenId::EchoRunner: drawEchoArt(r, time); break;
@@ -146,13 +193,12 @@ void HubScreen::drawCard(Renderer& r, int index) {
     }
     r.pop();
 
-    r.text(TextStyle::Label, entry.name, card.x + 24, card.y + 386, theme::kText);
-    r.text(TextStyle::Caption, entry.tagline[0], card.x + 24, card.y + 434, theme::kTextDim);
-    r.text(TextStyle::Caption, entry.tagline[1], card.x + 24, card.y + 466, theme::kTextDim);
+    r.text(TextStyle::Label, entry.name, card.x + 28, card.y + 290, theme::kText);
+    r.text(TextStyle::Caption, entry.tagline, card.x + 28, card.y + 334, theme::kTextDim);
     char text[32];
     if (entry.bestKey) {
         std::snprintf(text, sizeof(text), "Best %d", app_.save().get(entry.bestKey));
-        r.text(TextStyle::Body, text, card.x + 24, card.y + 522, entry.accent);
+        r.text(TextStyle::Body, text, card.right() - 28, card.y + 290, entry.accent, Align::Right);
     }
 
     if (focus > 0.01f) {
@@ -171,26 +217,34 @@ void HubScreen::draw(Renderer& r) {
     }
     drawCard(r, selected_);  // on top, since it grows
 
+    // Arrows at the side say there are more rows.
+    if (scroll_ > 0.5f) ui::chevron(r, {60.0f, kGridTop + 60.0f}, 30.0f, -kPi * 0.5f, theme::kTextDim);
+    if (scroll_ < kRows - kRowsShown - 0.5f) {
+        const float bottom = kGridTop + kRowsShown * (kCardHeight + kCardGap) - kCardGap;
+        ui::chevron(r, {60.0f, bottom - 60.0f}, 30.0f, kPi * 0.5f, theme::kTextDim);
+    }
+
     const char* labels[2] = {app_.soundEnabled() ? "Sound  On" : "Sound  Off",
                              app_.fpsEnabled() ? "Stats  On" : "Stats  Off"};
     for (int i = 0; i < 2; ++i) {
-        const Rect chip{kLeft + i * 340.0f, 864.0f, 320.0f, 72.0f};
+        const Rect chip{Renderer::kWidth - kLeft - 500.0f + i * 260.0f, 96.0f, 240.0f, 68.0f};
         const bool focused = onSettings_ && setting_ == i;
-        r.roundRect(chip, 36.0f, focused ? theme::kSurfaceHigh : theme::kSurface);
-        r.roundRectOutline(chip.inset(1), 35.0f, focused ? 4.0f : 2.0f,
+        r.roundRect(chip, 34.0f, focused ? theme::kSurfaceHigh : theme::kSurface);
+        r.roundRectOutline(chip.inset(1), 33.0f, focused ? 4.0f : 2.0f,
                            focused ? theme::kText : theme::kStroke);
         r.text(TextStyle::Caption, labels[i], chip.cx(), chip.cy(),
                focused ? theme::kText : theme::kTextDim, Align::Center);
     }
 
-    ui::hints(r, Renderer::kWidth * 0.5f, 1020.0f,
-              {{"<>", "Choose"}, {"^v", "Settings"}, {"OK", "Select"}, {"BACK", "Exit"}});
+    ui::hints(r, Renderer::kWidth * 0.5f, 1034.0f,
+              {{"<>^v", "Choose"}, {"OK", "Select"}, {"BACK", "Exit"}});
 }
 
+// Settings sit above the grid: UP from the top row reaches them.
 void HubScreen::onKey(Key key, bool down) {
     if (!down) return;
     Mixer& mixer = app_.mixer();
-    const int previous = selected_ + setting_ * 10 + (onSettings_ ? 100 : 0);
+    const int previous = selected_ + setting_ * 100 + (onSettings_ ? 1000 : 0);
 
     switch (key) {
         case Key::Left:
@@ -201,8 +255,14 @@ void HubScreen::onKey(Key key, bool down) {
             if (onSettings_) setting_ = 1;
             else selected_ = std::min(kGames - 1, selected_ + 1);
             break;
-        case Key::Up: onSettings_ = false; break;
-        case Key::Down: onSettings_ = true; break;
+        case Key::Up:
+            if (selected_ >= kColumns && !onSettings_) selected_ -= kColumns;
+            else onSettings_ = true;
+            break;
+        case Key::Down:
+            if (onSettings_) onSettings_ = false;
+            else if (selected_ / kColumns < kRows - 1) selected_ = std::min(kGames - 1, selected_ + kColumns);
+            break;
         case Key::Ok:
             if (!onSettings_) {
                 lastSelected = selected_;
@@ -218,5 +278,5 @@ void HubScreen::onKey(Key key, bool down) {
         case Key::Back: app_.requestExit(); return;
         default: return;
     }
-    if (previous != selected_ + setting_ * 10 + (onSettings_ ? 100 : 0)) mixer.play(Sfx::Select);
+    if (previous != selected_ + setting_ * 100 + (onSettings_ ? 1000 : 0)) mixer.play(Sfx::Select);
 }

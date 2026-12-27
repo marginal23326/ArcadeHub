@@ -21,6 +21,12 @@ set(ARCADEHUB_CORE_SOURCES
     games/block_stack/block_stack_screen.cpp
     games/echo_runner/echo_runner_game.cpp
     games/echo_runner/echo_runner_screen.cpp
+    games/emberdeep/ember_art.cpp
+    games/emberdeep/ember_boss.cpp
+    games/emberdeep/ember_combat.cpp
+    games/emberdeep/ember_game.cpp
+    games/emberdeep/ember_screen.cpp
+    games/emberdeep/ember_world.cpp
     games/orbit_hop/orbit_hop_game.cpp
     games/orbit_hop/orbit_hop_screen.cpp
     games/snake/ai/engine.cpp

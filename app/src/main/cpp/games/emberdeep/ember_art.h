@@ -1,0 +1,49 @@
+#pragma once
+
+#include "games/emberdeep/ember_game.h"
+#include "gfx/renderer.h"
+#include "ui/theme.h"
+
+// How Emberdeep looks. World drawing happens in "world pixels": tiles times
+// kTile, with the renderer already translated by the camera.
+namespace ember {
+
+constexpr float kTile = 60.0f;
+
+struct Biome {
+    const char* name;
+    Color sky, haze, rock, shadow, edge, detail;
+};
+const Biome& biome(int region);
+
+inline Vec2 px(Vec2 tiles) { return tiles * kTile; }
+
+// Cave walls drifting slower than the foreground, in screen space.
+void drawBackdrop(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, float blend,
+                  float time);
+// Only the tiles inside the view. `camera` is the top left corner in tiles.
+void drawTiles(Renderer& r, const World& world, Vec2 camera, float time, int embers);
+// Lanterns, chests and the shade.
+void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time);
+
+struct HeroPose {
+    int facing = 1;
+    float squash = 0.0f;  // >0 flattened, <0 stretched
+    float run = 0.0f;     // phase of the walk cycle
+    bool grounded = true;
+    bool flare = false;   // the flame burns taller with focus to spend
+    float lean = 0.0f;
+    float opacity = 1.0f;
+};
+void drawHero(Renderer& r, Vec2 feet, const HeroPose& pose, float time);
+void drawFoe(Renderer& r, const Enemy& enemy, int region, float time);
+void drawBoss(Renderer& r, const Boss& boss, float time);
+void drawHazard(Renderer& r, const Hazard& hazard, float time);
+void drawProjectile(Renderer& r, const Projectile& shot, float time);
+void drawPickup(Renderer& r, const Pickup& pickup, float time);
+
+void drawFlame(Renderer& r, Vec2 base, float size, float time, Color outer, Color inner);
+void drawHeart(Renderer& r, Vec2 center, float size, Color color);
+void drawPerkIcon(Renderer& r, Perk perk, Vec2 center, float size, float time);
+
+}  // namespace ember

@@ -25,13 +25,18 @@ protected:
     virtual void tick(float dt) = 0;                 // every frame unless paused
     virtual void playKey(Key key, bool down) = 0;    // input while playing
     virtual void readyKey(Key) {}                    // input on the title screen
+    virtual bool mayStart() { return true; }         // OK on the title screen
     virtual void drawWorld(Renderer& r) = 0;
     virtual void drawHud(Renderer&) {}               // while a run is on screen
     virtual void drawReady(Renderer& r) = 0;
     virtual void drawOver(Renderer& r);
+    virtual void onPause() {}  // just paused, or about to lose the foreground
+    virtual void drawPause(Renderer& r);
+    virtual bool resumes(Key key) const { return key == Key::Ok; }
     virtual int score() const = 0;
     virtual const char* bestKey() const = 0;         // save key of the high score
 
+    void pause();
     void finishRun();  // ends the run, records the score, plays the sting
     int best() const { return app_.save().get(bestKey()); }
     void commitBest();
