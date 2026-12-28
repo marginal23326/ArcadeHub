@@ -729,7 +729,7 @@ void EmberGame::updateHero(float dt, int direction, bool downHeld) {
 }
 
 void EmberGame::hurt(int damage, Vec2 from) {
-    if (dead() || peaceful_ || hero_.invulnerable > 0.0f || hero_.dashTime > 0.0f) return;
+    if (dead() || peaceful_ || boss_.beaten() || hero_.invulnerable > 0.0f || hero_.dashTime > 0.0f) return;
     hero_.healing = hero_.recalling = 0.0f;
     if (ward_ > 0.0f) {
         ward_ = 0.0f;
@@ -893,7 +893,7 @@ int EmberGame::score() const {
 // --- Upgrades ------------------------------------------------------------------
 
 void EmberGame::offerPerks() {
-    if (choiceCount_ > 0 || pending_ <= 0) return;
+    if (choiceCount_ > 0 || pending_ <= 0 || boss_.beaten()) return;  // after the show
     Perk pool[static_cast<int>(Perk::Count)];
     int weight[static_cast<int>(Perk::Count)];
     int count = 0;

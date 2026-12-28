@@ -37,7 +37,8 @@ struct HeroPose {
 };
 void drawHero(Renderer& r, Vec2 feet, const HeroPose& pose, float time);
 void drawFoe(Renderer& r, const Enemy& enemy, int region, float time);
-void drawBoss(Renderer& r, const Boss& boss, float time);
+// `hero` and `floor` are in tiles: where the eyes turn and where debris lands.
+void drawBoss(Renderer& r, const Boss& boss, Vec2 hero, float floor, float time);
 void drawHazard(Renderer& r, const Hazard& hazard, float time);
 void drawProjectile(Renderer& r, const Projectile& shot, float time);
 void drawPickup(Renderer& r, const Pickup& pickup, float time);

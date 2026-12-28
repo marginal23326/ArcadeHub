@@ -67,46 +67,85 @@ void EmberGame::resetBoss() {
     boss_ = Boss{};
 }
 
-void EmberGame::endBoss() {
+void EmberGame::fellBoss() {
+    const int index = boss_.index;
+    boss_.hp = 0.0f;
+    boss_.fall = 0.001f;
+    boss_.state = kRest;
+    boss_.timer = boss_.flash = boss_.slow = 0.0f;
+    boss_.decoyCount = 0;
+    // What it guarded is the hero's from this moment, so quitting during the show
+    // loses nothing. The last one only counts when the run ends with it.
+    if (index != World::kBosses - 1) {
+        bosses_ |= 1u << index;
+        ++pending_;
+        if (index == 0) abilities_ |= kWings;
+        if (index == 1) abilities_ |= kClaws;
+    }
+    hero_.hp = maxHp();
+    hush_ = 0.0f;
+    for (Projectile& p : projectiles_) p.alive = false;
+    for (Hazard& h : hazards_) h.alive = false;
+    events_.add(Cue::BossDown, boss_.position, static_cast<float>(index));
+}
+
+void EmberGame::updateFall(float dt) {
+    const float before = boss_.fall;
+    boss_.fall += dt;
+    const int index = boss_.index;
+    if (index == 0 || index == 2) {  // the heavy ones drop to the floor
+        boss_.position.y = approach(boss_.position.y, arenaFloor() - boss_.radius, 8.0f, dt);
+    }
+    if (boss_.fall < Boss::kBurst) {  // small blasts all over it, quickening
+        boss_.timer -= dt;
+        if (boss_.timer <= 0.0f) {
+            boss_.timer = lerp(0.3f, 0.1f, boss_.fall / Boss::kBurst);
+            const float x = rng_.range(-boss_.radius, boss_.radius);
+            const Vec2 at = boss_.position + Vec2{x, rng_.range(-boss_.radius, boss_.radius)};
+            events_.add(Cue::Explode, at, 0.7f);
+            events_.sound(Sfx::EmberExplosion, at);
+        }
+    } else if (before < Boss::kBurst) {
+        events_.add(Cue::BossBurst, boss_.position, static_cast<float>(index));
+        for (int i = 0; i < 12; ++i) {
+            const float x = rng_.range(-1.0f, 1.0f);
+            drop(boss_.position + Vec2{x, rng_.range(-1.0f, 0.5f)}, 8 * (index + 1), false);
+        }
+        // These seek the hero out after a moment, not after the usual wait.
+        for (Pickup& p : pickups_) p.age = 5.5f;
+    }
+    if (boss_.fall >= Boss::kGone) finishBoss();
+}
+
+void EmberGame::finishBoss() {
     const int index = boss_.index;
     const Vec2 at = boss_.position;
     resetBoss();
-    bosses_ |= 1u << index;
-    for (Projectile& p : projectiles_) p.alive = false;
-    for (Hazard& h : hazards_) h.alive = false;
-    events_.add(Cue::BossDown, at, static_cast<float>(index));
-
-    for (int i = 0; i < 12; ++i) {
-        drop(at + Vec2{rng_.range(-1.0f, 1.0f), rng_.range(-1.0f, 0.5f)}, 8 * (index + 1), false);
-    }
-    hero_.hp = maxHp();
-    if (index == 0) {
-        abilities_ |= kWings;
-        events_.add(Cue::Ability, at, kWings);
-    } else if (index == 1) {
-        abilities_ |= kClaws;
-        events_.add(Cue::Ability, at, kClaws);
-    }
     if (index == World::kBosses - 1) {
+        bosses_ |= 1u << index;
         won_ = true;
         events_.add(Cue::Victory, at);
-    } else {
-        ++pending_;
+    } else if (index < 2) {
+        events_.add(Cue::Ability, at, index == 0 ? kWings : kClaws);
     }
 }
 
 void EmberGame::damageBoss(float damage) {
     // A hero who fell this frame takes no guardian down with them.
-    if (!boss_.active() || boss_.state == kIntro || dead()) return;
+    if (!boss_.fighting() || boss_.state == kIntro || dead()) return;
     boss_.hp -= damage;
     boss_.flash = 0.1f;
     gainCharge(damage / boss_.maxHp * 6.0f);
     events_.add(Cue::Hit, boss_.position, 1.0f);
-    if (boss_.hp <= 0.0f) endBoss();
+    if (boss_.hp <= 0.0f) fellBoss();
 }
 
 void EmberGame::updateBoss(float dt) {
     if (!boss_.active()) return;
+    if (boss_.beaten()) {
+        updateFall(dt);
+        return;
+    }
     boss_.flash = std::max(0.0f, boss_.flash - dt);
     boss_.shield = std::max(0.0f, boss_.shield - dt);
     boss_.slow = std::max(0.0f, boss_.slow - dt);

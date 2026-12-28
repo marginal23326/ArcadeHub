@@ -334,7 +334,7 @@ bool EmberGame::nearestTarget(Vec2 from, float range, bool sight, Vec2& out, int
             found = true;
         }
     }
-    if (boss_.active() && length(boss_.position - from) - boss_.radius < best) {
+    if (boss_.fighting() && length(boss_.position - from) - boss_.radius < best) {
         out = boss_.position;
         found = true;
     }
@@ -365,7 +365,7 @@ void EmberGame::explode(Vec2 at, float radius, float damage) {
     for (Enemy& e : enemies_) {
         if (e.alive && length(e.position - at) < radius + e.halfW()) damageFoe(e, damage, at);
     }
-    if (boss_.active() && length(boss_.position - at) < radius + boss_.radius) damageBoss(damage);
+    if (boss_.fighting() && length(boss_.position - at) < radius + boss_.radius) damageBoss(damage);
     events_.add(Cue::Explode, at, radius);
     events_.sound(Sfx::EmberExplosion, at);
 }
@@ -392,7 +392,7 @@ void EmberGame::updateWeapons(float dt) {
                     hit = true;
                 }
             }
-            if (boss_.active() && length(boss_.position - at) - boss_.radius < reach) {
+            if (boss_.fighting() && length(boss_.position - at) - boss_.radius < reach) {
                 damageBoss(damage);
                 hit = true;
             }
@@ -431,7 +431,7 @@ void EmberGame::updateWeapons(float dt) {
                     events_.sound(Sfx::EmberFirefly, p);
                 }
             }
-            if (boss_.active() && boss_.shield <= 0.0f &&
+            if (boss_.fighting() && boss_.shield <= 0.0f &&
                 length(boss_.position - p) < boss_.radius + 0.3f) {
                 boss_.shield = cooldown(0.3f);
                 events_.sound(Sfx::EmberFirefly, p);
@@ -452,7 +452,7 @@ void EmberGame::updateWeapons(float dt) {
                     damageFoe(e, damage, at);
                 }
             }
-            if (boss_.active() && length(boss_.position - at) < radius + boss_.radius) {
+            if (boss_.fighting() && length(boss_.position - at) < radius + boss_.radius) {
                 boss_.slow = 1.5f;
                 damageBoss(damage);
             }
@@ -480,7 +480,7 @@ void EmberGame::updateWeapons(float dt) {
                     pick = i;
                 }
             }
-            const bool boss = boss_.active() && !struckBoss &&
+            const bool boss = boss_.fighting() && !struckBoss &&
                               length(boss_.position - from) - boss_.radius < best;
             if (boss) {
                 struckBoss = true;
@@ -559,7 +559,7 @@ void EmberGame::updateProjectiles(float dt) {
                     if (p.kind == Shot::Bolt) damageFoe(e, p.damage, p.position - p.velocity);
                 }
             }
-            if (!hit && boss_.active() &&
+            if (!hit && boss_.fighting() &&
                 length(boss_.position - p.position) < boss_.radius + p.radius) {
                 hit = true;
                 if (p.kind == Shot::Bolt) damageBoss(p.damage);
@@ -625,7 +625,7 @@ void EmberGame::updateHazards(float dt) {
         }
         if (h.kind == HazardKind::Beam) {
             h.angle += h.speed * dt * (h.active() ? 1.0f : 0.15f);
-            if (boss_.active()) h.position = boss_.position;
+            if (boss_.fighting()) h.position = boss_.position;
         }
         if (!h.active()) continue;
         if (!before && h.kind == HazardKind::Root) events_.add(Cue::Explode, h.position, 0.6f);

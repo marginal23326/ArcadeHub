@@ -389,17 +389,25 @@ void EmberScreen::react() {
                 shake_ = 0.4f;
                 break;
             }
-            case Cue::BossDown:
+            case Cue::BossDown:  // the killing blow
                 app_.mixer().stop(Sfx::Count);
                 sound(Sfx::EmberBossDie);
-                // The first two guardians leave an ability, which has its own fanfare.
-                if (static_cast<int>(ev.value) == World::kRegions - 1) sound(Sfx::EmberEmber);
-                particles_.burst(rng, at, kFireHot, 60, 700.0f);
-                effect(Cue::Flare, at, 0.8f);
+                effect(Cue::Flare, at, 0.45f);
                 shake_ = 0.6f;
-                if (ev.value < World::kRegions) say("Ember claimed", kFire);
+                toastTime_ = 0.0f;
                 dirty_ = true;
                 break;
+            case Cue::BossBurst: {
+                const int index = static_cast<int>(ev.value);
+                sound(Sfx::EmberQuake);
+                if (index == World::kRegions - 1) sound(Sfx::EmberEmber);
+                particles_.burst(rng, at, kFireHot, 60, 900.0f);
+                shake_ = 0.8f;
+                char text[64];
+                std::snprintf(text, sizeof(text), "%s has fallen", EmberGame::bossName(index));
+                say(text, kFireHot);
+                break;
+            }
             case Cue::SealOpen:
                 sound(Sfx::EmberSeal);
                 say("The seal breaks. Press DOWN to descend", kFire);
@@ -442,7 +450,7 @@ void EmberScreen::react() {
                 if (live) {
                     EmberGame::clearSave(app_.save());
                     app_.save().flush();
-                    victoryTime_ = 2.5f;
+                    victoryTime_ = 1.5f;
                 }
                 break;
         }
@@ -476,6 +484,7 @@ void EmberScreen::updateMusic(float level) {
     Music track = Music::Moss;  // also the title screen
     if (phase_ != Phase::Ready) {
         if (game_.won()) track = Music::Count;  // the fanfare has the floor
+        else if (game_.boss().beaten()) track = Music::Count;  // let it die in peace
         else if (!game_.boss().active()) track = kRegionMusic[region_];
         else track = game_.boss().index == World::kBosses - 1 ? Music::Final : Music::Boss;
     }
@@ -545,6 +554,9 @@ void EmberScreen::tick(float dt) {
         const int direction = (app_.held(Key::Right) ? 1 : 0) - (app_.held(Key::Left) ? 1 : 0);
         game_.update(dt, direction, app_.held(Key::Down));
         react();
+        if (const Boss& boss = game_.boss(); boss.beaten() && boss.fall < Boss::kBurst) {
+            shake_ = std::max(shake_, 0.08f + 0.2f * boss.fall / Boss::kBurst);
+        }
         if (dirty_) store();
         if (victoryTime_ > 0.0f) {
             victoryTime_ -= dt;
@@ -718,7 +730,11 @@ void EmberScreen::drawWorld(Renderer& r) {
             ember::drawFoe(r, e, World::regionOfTile(static_cast<int>(e.home.y)), time_);
         }
     }
-    if (game_.boss().active()) ember::drawBoss(r, game_.boss(), time_);
+    if (game_.boss().active()) {
+        const BossRoom& room = game_.world().boss(game_.boss().index);
+        const float floor = static_cast<float>(room.y + World::kArenaH - 2);
+        ember::drawBoss(r, game_.boss(), game_.hero().center(), floor, time_);
+    }
     for (int i = 0; i < EmberGame::kHazards; ++i) ember::drawHazard(r, game_.hazards()[i], time_);
     for (int i = 0; i < EmberGame::kProjectiles; ++i) {
         const Projectile& p = game_.projectiles()[i];
@@ -898,7 +914,7 @@ void EmberScreen::drawHud(Renderer& r) {
     drawHotbar(r);
 
     const Boss& boss = game_.boss();
-    if (boss.active()) {
+    if (boss.fighting()) {
         const Rect bar{560.0f, 96.0f, 800.0f, 24.0f};
         r.text(TextStyle::Label, EmberGame::bossName(boss.index), bar.cx(), 58.0f, theme::kText, Align::Center);
         r.roundRect(bar.inset(-4.0f), 16.0f, theme::kBackground.alpha(0.8f));

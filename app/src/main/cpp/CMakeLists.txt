@@ -23,6 +23,7 @@ set(ARCADEHUB_CORE_SOURCES
     games/echo_runner/echo_runner_screen.cpp
     games/emberdeep/ember_art.cpp
     games/emberdeep/ember_boss.cpp
+    games/emberdeep/ember_boss_art.cpp
     games/emberdeep/ember_combat.cpp
     games/emberdeep/ember_game.cpp
     games/emberdeep/ember_screen.cpp

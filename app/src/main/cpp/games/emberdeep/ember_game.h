@@ -52,7 +52,7 @@ enum class HazardKind : uint8_t {
 
 enum class Cue : uint8_t {
     Jump, Land, Dash, Slam, Slash, Shoot, Zap, Frost, Explode, Hit, Kill, Hurt, Heal, Flare,
-    Glim, Recover, Death, Respawn, Lantern, Chest, Ability, Break, Choice, BossStart, BossDown,
+    Glim, Recover, Death, Respawn, Lantern, Chest, Ability, Break, Choice, BossStart, BossDown, BossBurst,
     SealOpen, Sealed, Victory, Ward, WardBreak, Hush, Lance, Recall, Denied,
     Sound,  // nothing to see, only to hear
 };
@@ -148,7 +148,14 @@ struct Boss {
     int state = 0, pattern = 0, step = 0, phase = 0;
     int decoyCount = 0;
 
+    // Seconds since the killing blow. The guardian convulses, bursts at kBurst,
+    // and at kGone the room opens and whatever it left is announced.
+    static constexpr float kBurst = 1.8f, kGone = 3.4f;
+    float fall = 0;
+
     bool active() const { return index >= 0; }
+    bool beaten() const { return active() && fall > 0.0f; }
+    bool fighting() const { return active() && fall <= 0.0f; }
 };
 
 struct Shade {
@@ -284,7 +291,9 @@ private:
     void checkBossRooms();
     void startBoss(int index);
     void updateBoss(float dt);
-    void endBoss();
+    void fellBoss();    // the killing blow
+    void updateFall(float dt);
+    void finishBoss();
     void resetBoss();
     void bossBramble(float dt);
     void bossPrism(float dt);
