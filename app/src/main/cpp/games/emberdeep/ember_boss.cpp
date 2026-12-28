@@ -167,13 +167,15 @@ void EmberGame::bossBramble(float dt) {
         if (b.step == 0) b.anchor = {toward, 0.0f};
         const float march = b.position.x + b.anchor.x * (2.6f + b.step * 2.3f);
         if (march > room.x + 1.5f && march < room.x + World::kArenaW - 1.5f) {
-            addHazard(HazardKind::Root, {march, floor}, 0.75f, 0.45f, 0.7f);
+            if (Hazard* h = addHazard(HazardKind::Root, {march, floor}, 0.75f, 0.45f, 0.7f)) {
+                h->cry = Sfx::EmberRoot;
+            }
             if (b.phase > 0) {
                 const float back = b.position.x - b.anchor.x * (2.6f + b.step * 2.3f);
                 addHazard(HazardKind::Root, {back, floor}, 0.75f, 0.45f, 0.7f);
             }
         }
-        events_.add(Cue::Telegraph, {march, floor});
+        if (b.step % 3 == 0) events_.sound(Sfx::EmberRumble, {march, floor});
         b.timer = 0.14f;
         if (++b.step >= 11) {
             b.state = kRest;
@@ -185,7 +187,7 @@ void EmberGame::bossBramble(float dt) {
         const float aim = hero_.position.x + (b.step == 0 ? 0.0f : rng_.range(-5.0f, 5.0f));
         const Vec2 velocity{(aim - from.x) / flight, (floor - 0.3f - from.y) / flight - 15.0f * flight};
         shoot(Shot::Seed, from, velocity, 0.0f, true, 3.0f);
-        events_.add(Cue::Shoot, from);
+        events_.sound(Sfx::EmberPod, from);
         b.timer = 0.22f;
         if (++b.step >= 4 + b.phase * 2) {
             b.state = kRest;
@@ -197,8 +199,11 @@ void EmberGame::bossBramble(float dt) {
         const float x = from > 0 ? room.x + 2.0f : room.x + World::kArenaW - 2.0f;
         Hazard* vine = addHazard(HazardKind::Vine, {x, floor - (low ? 0.6f : 2.4f)}, 0.8f,
                                  28.0f / (12.0f + 2.0f * b.phase), 1.4f);
-        if (vine) vine->speed = from * (12.0f + 2.0f * b.phase);
-        events_.add(Cue::Telegraph, {x, floor - (low ? 0.6f : 2.4f)});
+        if (vine) {
+            vine->speed = from * (12.0f + 2.0f * b.phase);
+            vine->cry = Sfx::EmberWhip;
+        }
+        events_.sound(Sfx::EmberWhipWarn, {x, floor - (low ? 0.6f : 2.4f)});
         b.timer = 1.5f;
         if (++b.step >= 2 + b.phase) {
             b.state = kRest;
@@ -255,9 +260,10 @@ void EmberGame::bossPrism(float dt) {
                 if (Hazard* h = addHazard(HazardKind::Beam, b.position, 1.0f, 4.0f, 30.0f)) {
                     h->angle = start + kTau * i / beams;
                     h->speed = turn;
+                    if (i == 0) h->cry = Sfx::EmberBeam;
                 }
             }
-            events_.add(Cue::Telegraph, b.position);
+            events_.sound(Sfx::EmberBeamCharge, b.position);
             b.step = 2;
             b.timer = 5.0f;
         } else if (b.step == 2 && b.timer <= 0.0f) {
@@ -270,7 +276,9 @@ void EmberGame::bossPrism(float dt) {
                                         : rng_.range(room.x + 2.0f, room.x + World::kArenaW - 2.0f);
         if (Hazard* h = addHazard(HazardKind::Blast, {x, floor - 0.3f}, 1.0f, 0.16f, 0.9f)) {
             h->angle = 1.0f;  // drawn as a falling crystal
+            h->cry = Sfx::EmberCrystalHit;
         }
+        events_.sound(Sfx::EmberCrystalWarn, {x, floor});
         b.timer = 0.17f - 0.02f * b.phase;
         if (++b.step >= 18 + 6 * b.phase) finish(2.6f);
     } else if (b.pattern == 3) {  // mirror images, all of them shooting
@@ -286,7 +294,7 @@ void EmberGame::bossPrism(float dt) {
             b.decoyCount = 2;
             b.step = 1;
             b.timer = 0.9f;
-            events_.add(Cue::Telegraph, b.position);
+            events_.sound(Sfx::EmberMirror, b.position);
         }
         glide(b.anchor, 5.0f);
         if (b.timer <= 0.0f) {
@@ -298,7 +306,7 @@ void EmberGame::bossPrism(float dt) {
                 const float a = std::atan2(aim.y, aim.x) + k * 0.28f;
                 shoot(Shot::Shard, origin, fromAngle(a) * 10.0f, 0.0f, true, 3.0f);
             }
-            events_.add(Cue::Shoot, origin);
+            events_.sound(Sfx::EmberShard, origin);
             b.timer = 0.45f - 0.05f * b.phase;
             if (++b.step >= 10 + 3 * b.phase) finish(2.2f);
         }
@@ -310,7 +318,7 @@ void EmberGame::bossPrism(float dt) {
             b.velocity = {far, 0.0f};
             b.step = 1;
             b.timer = 0.9f;
-            events_.add(Cue::Telegraph, b.anchor);
+            events_.sound(Sfx::EmberSweep, b.anchor);
         } else if (b.step == 1) {
             glide(b.anchor, 4.0f);
             if (b.timer <= 0.0f) b.step = 2;
@@ -356,7 +364,7 @@ void EmberGame::bossForge(float dt) {
             if (b.timer > 0.0f) return;
             b.velocity = {clampf((hero_.position.x - b.position.x) / 1.0f, -9.0f, 9.0f), -19.0f};
             b.anchor = {hero_.position.x, floor};
-            events_.add(Cue::Telegraph, b.anchor);
+            events_.sound(Sfx::EmberLeap, b.position);
             ++b.step;
         } else {
             b.velocity.y += 40.0f * dt;
@@ -369,7 +377,9 @@ void EmberGame::bossForge(float dt) {
                         h->speed = dir * (9.0f + 1.0f * b.phase);
                     }
                 }
-                events_.add(Cue::Slam, {b.position.x, floor});
+                events_.add(Cue::Slam, {b.position.x, floor}, 1.0f);
+                events_.sound(Sfx::EmberQuake, {b.position.x, floor});
+                events_.sound(Sfx::EmberFireWave, {b.position.x, floor});
                 b.timer = 0.6f;
                 if (++b.step >= 2 * (2 + b.phase / 2)) finish(2.2f);
             }
@@ -381,15 +391,17 @@ void EmberGame::bossForge(float dt) {
         const float aim = hero_.position.x + (b.step % 2 == 0 ? 0.0f : rng_.range(-6.0f, 6.0f));
         const Vec2 velocity{(aim - from.x) / flight, (floor - 0.5f - from.y) / flight - 15.0f * flight};
         shoot(Shot::Anvil, from, velocity, 0.0f, true, 3.0f);
-        events_.add(Cue::Shoot, from);
+        events_.sound(Sfx::EmberAnvil, from);
         b.timer = 0.42f;
         if (++b.step >= 4 + b.phase) finish(2.4f);
     } else {  // the magnet draws the hero in, then it bursts
         if (b.step == 0) {
             b.step = 1;
             b.timer = 1.7f;
-            addHazard(HazardKind::Blast, b.position, 1.7f, 0.2f, 4.2f + 0.3f * b.phase);
-            events_.add(Cue::Telegraph, b.position);
+            if (Hazard* h = addHazard(HazardKind::Blast, b.position, 1.7f, 0.2f, 4.2f + 0.3f * b.phase)) {
+                h->cry = Sfx::EmberMagnetBurst;
+            }
+            events_.sound(Sfx::EmberMagnet, b.position);
         } else if (b.timer > 0.0f) {
             // Drags, but a walking hero can still pull away.
             const float pull = (b.position.x > hero_.position.x ? 1.0f : -1.0f) * (3.6f + 0.6f * b.phase);
@@ -441,7 +453,7 @@ void EmberGame::bossSnuffer(float dt) {
         if (b.timer > 0.0f) return;
         const float a = -kPi * 0.5f + (b.step - 2) * 0.7f;
         shoot(Shot::Orb, b.position + fromAngle(a) * 2.0f, fromAngle(a) * 6.0f, 0.0f, true, 5.0f);
-        events_.add(Cue::Shoot, b.position);
+        events_.sound(Sfx::EmberOrb, b.position);
         b.timer = 0.3f;
         if (++b.step >= 4 + 2 * b.phase) finish(3.0f);
     } else if (b.pattern == 2) {  // spokes of dark
@@ -457,9 +469,10 @@ void EmberGame::bossSnuffer(float dt) {
                 if (Hazard* h = addHazard(HazardKind::Beam, b.position, 1.1f, 4.0f, 30.0f)) {
                     h->angle = start + kTau * i / beams;
                     h->speed = turn;
+                    if (i == 0) h->cry = Sfx::EmberDarkBeam;
                 }
             }
-            events_.add(Cue::Telegraph, b.position);
+            events_.sound(Sfx::EmberShadowWarn, b.position);
             b.step = 2;
             b.timer = 5.1f;
         } else if (b.step == 2 && b.timer <= 0.0f) {
@@ -470,8 +483,10 @@ void EmberGame::bossSnuffer(float dt) {
         if (b.timer > 0.0f) return;
         const int spikes = 6 + 2 * b.phase;
         if (b.step < spikes) {
-            addHazard(HazardKind::Root, {hero_.position.x, floor}, 0.7f, 0.4f, 0.75f);
-            events_.add(Cue::Telegraph, {hero_.position.x, floor});
+            if (Hazard* h = addHazard(HazardKind::Root, {hero_.position.x, floor}, 0.7f, 0.4f, 0.75f)) {
+                h->cry = Sfx::EmberShadowSpike;
+            }
+            events_.sound(Sfx::EmberShadowWarn, {hero_.position.x, floor});
             b.timer = 0.42f - 0.05f * b.phase;
         } else {
             const bool left = (b.step - spikes) % 2 == 0;
@@ -479,7 +494,7 @@ void EmberGame::bossSnuffer(float dt) {
             if (Hazard* h = addHazard(HazardKind::Wave, {x, floor}, 0.8f, 3.0f, 0.6f)) {
                 h->speed = left ? 10.0f : -10.0f;
             }
-            events_.add(Cue::Telegraph, {x, floor});
+            events_.sound(Sfx::EmberTide, {x, floor});
             b.timer = 1.1f;
         }
         if (++b.step >= spikes + 1 + b.phase) finish(3.2f);
@@ -494,15 +509,18 @@ void EmberGame::bossSnuffer(float dt) {
             if (b.timer <= 0.0f) {
                 b.step = 2;
                 b.timer = 0.35f;
-                events_.add(Cue::Telegraph, {b.position.x, floor});
+                events_.sound(Sfx::EmberPlummet, b.position);
             }
         } else if (b.step == 2) {
             if (b.timer > 0.0f) return;
             b.position.y += 26.0f * dt;
             if (b.position.y >= floor - b.radius) {
                 b.position.y = floor - b.radius;
-                addHazard(HazardKind::Blast, b.position, 0.45f, 0.2f, 3.6f);
-                events_.add(Cue::Slam, {b.position.x, floor});
+                if (Hazard* h = addHazard(HazardKind::Blast, b.position, 0.45f, 0.2f, 3.6f)) {
+                    h->cry = Sfx::EmberVoidBurst;
+                }
+                events_.add(Cue::Slam, {b.position.x, floor}, 1.0f);
+                events_.sound(Sfx::EmberSlam, {b.position.x, floor});
                 b.step = 3;
                 b.timer = 0.8f;
             }

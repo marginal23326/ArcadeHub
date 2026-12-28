@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "audio/sound_list.h"
 #include "core/math.h"
 #include "core/rng.h"
 #include "games/emberdeep/ember_world.h"
@@ -52,14 +53,15 @@ enum class HazardKind : uint8_t {
 enum class Cue : uint8_t {
     Jump, Land, Dash, Slam, Slash, Shoot, Zap, Frost, Explode, Hit, Kill, Hurt, Heal, Flare,
     Glim, Recover, Death, Respawn, Lantern, Chest, Ability, Break, Choice, BossStart, BossDown,
-    Telegraph, SealOpen, Sealed, Victory, Ward, WardBreak, Hush, Lance, Recall, Denied
+    SealOpen, Sealed, Victory, Ward, WardBreak, Hush, Lance, Recall, Denied,
+    Sound,  // nothing to see, only to hear
 };
 
 struct Event {
     Cue cue;
     Vec2 at;
     Vec2 to;            // Zap
-    float value = 0.0f; // angle, radius, ability bit or boss index
+    float value = 0.0f; // angle, radius, ability bit, boss index, sound or variant
 };
 
 struct Events {
@@ -69,6 +71,7 @@ struct Events {
     void add(Cue cue, Vec2 at, float value = 0.0f, Vec2 to = {}) {
         if (count < kMax) list[count++] = {cue, at, to, value};
     }
+    void sound(Sfx id, Vec2 at) { add(Cue::Sound, at, static_cast<float>(id)); }
 };
 
 struct Hero {
@@ -122,6 +125,7 @@ struct Hazard {
     float warn = 0, life = 0;    // warning time, then active time
     float age = 0;
     bool alive = false;
+    Sfx cry = Sfx::Count;        // heard when the warning ends
 
     bool active() const { return alive && age >= warn; }
 };

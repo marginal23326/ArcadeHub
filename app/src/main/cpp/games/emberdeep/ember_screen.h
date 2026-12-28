@@ -7,6 +7,7 @@
 class EmberScreen : public GameScreen {
 public:
     explicit EmberScreen(App& app);
+    ~EmberScreen() override;
 
 private:
     static constexpr int kEffects = 32;
@@ -46,6 +47,10 @@ private:
     void startDemo();
     void demo(float dt);
     void react();
+    // Plays only during a run, and not again within `gap` seconds.
+    void sound(Sfx id, float volume = 1.0f, float pitch = 1.0f, float gap = 0.05f);
+    void heroSounds();
+    void updateMusic(float level = 1.0f);
     void store();
     void follow(float dt, bool snap);
     Effect& effect(Cue cue, Vec2 at, float life);
@@ -68,7 +73,10 @@ private:
     Vec2 trail_[5];
     float trailAlpha_ = 0.0f;
     float time_ = 0.0f, shake_ = 0.0f, flash_ = 0.0f, run_ = 0.0f, squash_ = 0.0f;
-    float quiet_[3] = {};  // keeps repeated sounds apart
+    float heard_[static_cast<int>(Sfx::Count)] = {};  // when each sound last played
+    int stride_ = 0;       // footfalls of the current walk
+    int glimStreak_ = 0;   // motes gathered in a row, each a little higher
+    float wasHealing_ = 0.0f, wasRecalling_ = 0.0f, wasHushed_ = 0.0f;
     float regionBlend_ = 1.0f;
     int region_ = 0, lastRegion_ = 0;
 

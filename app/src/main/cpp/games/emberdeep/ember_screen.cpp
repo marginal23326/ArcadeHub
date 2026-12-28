@@ -91,6 +91,8 @@ EmberScreen::EmberScreen(App& app)
     startDemo();
 }
 
+EmberScreen::~EmberScreen() { app_.mixer().music(Music::Count); }
+
 // --- Run control ---------------------------------------------------------------
 
 void EmberScreen::reset() {
@@ -98,7 +100,9 @@ void EmberScreen::reset() {
     for (Effect& e : effects_) e.life = 0.0f;
     banner_ = Banner{};
     shake_ = flash_ = run_ = squash_ = trailAlpha_ = toastTime_ = victoryTime_ = 0.0f;
-    for (float& q : quiet_) q = 0.0f;
+    for (float& t : heard_) t = -100.0f;
+    stride_ = glimStreak_ = 0;
+    wasHealing_ = wasRecalling_ = wasHushed_ = 0.0f;
     cursor_ = 1;
     choiceTime_ = 0.0f;
     dirty_ = false;
@@ -150,7 +154,11 @@ void EmberScreen::store() {
     dirty_ = false;
 }
 
-void EmberScreen::onPause() { store(); }
+void EmberScreen::onPause() {
+    store();
+    app_.mixer().stop(Sfx::Count);
+    updateMusic(0.35f);
+}
 
 void EmberScreen::readyKey(Key key) {
     if (!EmberGame::hasSave(app_.save()) || (key != Key::Up && key != Key::Down)) return;
@@ -186,7 +194,7 @@ void EmberScreen::playKey(Key key, bool down) {
             game_.choose(pick);
             cursor_ = 1;
             choiceTime_ = 0.0f;
-            app_.mixer().play(Sfx::Perfect, 1.3f);
+            app_.mixer().play(Sfx::EmberPick);
             react();
             store();
         }
@@ -228,119 +236,136 @@ void EmberScreen::say(const char* text, Color color) {
     toastTime_ = 2.6f;
 }
 
+void EmberScreen::sound(Sfx id, float volume, float pitch, float gap) {
+    float& last = heard_[static_cast<int>(id)];
+    if (phase_ != Phase::Playing || volume <= 0.05f || time_ - last < gap) return;
+    last = time_;
+    app_.mixer().play(id, pitch, std::min(volume, 1.0f));
+}
+
 void EmberScreen::react() {
     const bool live = phase_ == Phase::Playing;
-    Mixer& mixer = app_.mixer();
     Rng& rng = app_.rng();
-    auto play = [&](Sfx sound, float pitch, float volume) {
-        if (live) mixer.play(sound, pitch, volume);
-    };
+    // A little variety for sounds that come again and again.
+    auto vary = [&] { return 0.93f + rng.unit() * 0.14f; };
     Events& events = game_.events();
     for (int i = 0; i < events.count; ++i) {
         const Event& ev = events.list[i];
         const Vec2 at = ember::px(ev.at);
         switch (ev.cue) {
+            case Cue::Sound: {
+                // Far things are faint, except across a guardian's arena.
+                const float far = length(ev.at - game_.hero().center());
+                const float volume = game_.boss().active() ? 1.0f : clampf(1.25f - far / 18.0f, 0.0f, 1.0f);
+                sound(static_cast<Sfx>(static_cast<int>(ev.value)), volume, vary());
+                break;
+            }
             case Cue::Jump:
-                play(Sfx::Swoosh, 1.7f, 0.2f);
+                sound(ev.value > 0.0f ? Sfx::EmberWingbeat : Sfx::EmberJump, 1.0f, vary());
                 particles_.burst(rng, at, theme::kTextDim.alpha(0.6f), 3, 110.0f);
                 squash_ = -0.22f;
                 break;
             case Cue::Land:
-                play(Sfx::Place, 0.8f, 0.2f);
+                sound(Sfx::EmberLand, 1.0f, vary());
                 particles_.burst(rng, at, theme::kTextDim.alpha(0.6f), 4, 140.0f);
                 squash_ = 0.28f;
                 break;
-            case Cue::Dash: play(Sfx::Swoosh, 1.25f, 0.5f); break;
+            case Cue::Dash: sound(Sfx::EmberDash); break;
             case Cue::Slam:
-                play(Sfx::Place, 0.55f, 1.0f);
+                if (ev.value == 0.0f) sound(Sfx::EmberSlam);  // guardians bring their own
                 particles_.burst(rng, at, theme::kTextDim, 14, 420.0f);
                 effect(Cue::Slam, at, 0.3f);
                 shake_ = std::max(shake_, 0.22f);
                 break;
             case Cue::Slash: {
-                play(Sfx::Swoosh, 2.1f, 0.14f);
+                sound(Sfx::EmberSlash, 1.0f, vary());
                 Effect& e = effect(Cue::Slash, at, 0.16f);
                 e.value = ev.value;
                 e.to = {ev.to.x * kTile, 0.0f};  // reach
                 break;
             }
-            case Cue::Shoot: play(Sfx::Pop, 1.7f, 0.12f); break;
+            case Cue::Shoot:
+                sound(ev.value > 0.0f ? Sfx::EmberBombThrow : Sfx::EmberBolt, 1.0f, vary());
+                break;
             case Cue::Zap: {
-                play(Sfx::Attach, 1.8f, 0.25f);
+                sound(Sfx::EmberZap, 1.0f, vary());
                 Effect& e = effect(Cue::Zap, at, 0.16f);
                 e.to = ember::px(ev.to);
                 break;
             }
             case Cue::Frost:
-                play(Sfx::Perfect, 1.6f, 0.2f);
+                sound(Sfx::EmberFrost);
                 effect(Cue::Frost, at, 0.35f).value = ev.value * kTile;
                 break;
             case Cue::Explode:
-                play(Sfx::Place, 0.7f, 0.35f);
                 effect(Cue::Explode, at, 0.3f).value = ev.value * kTile;
                 particles_.burst(rng, at, kFire, 5, 260.0f);
                 break;
             case Cue::Hit:
-                if (quiet_[0] <= 0.0f) {
-                    play(Sfx::Pop, 1.25f, 0.2f);
-                    quiet_[0] = 0.09f;
-                }
+                if (ev.value > 0.0f) sound(Sfx::EmberBossHit, 1.0f, vary(), 0.12f);
+                else sound(Sfx::EmberHit, 1.0f, vary(), 0.09f);
                 break;
-            case Cue::Kill:
-                play(Sfx::Pop, 0.8f + rng.unit() * 0.2f, 0.5f);
-                particles_.burst(rng, at, ember::biome(region_).detail, ev.to.x > 0 ? 18 : 9, 320.0f);
+            case Cue::Kill: {
+                // By creature: crawler, hopper, flyer, spitter, charger, wisp.
+                static constexpr Sfx kDeaths[] = {Sfx::EmberDieBug,   Sfx::EmberDieBug, Sfx::EmberDieFlyer,
+                                                  Sfx::EmberDiePlant, Sfx::EmberDieBug, Sfx::EmberDieWisp};
+                const bool elite = ev.to.x > 0;
+                sound(elite ? Sfx::EmberDieElite : kDeaths[static_cast<int>(ev.value)], 1.0f, vary());
+                particles_.burst(rng, at, ember::biome(region_).detail, elite ? 18 : 9, 320.0f);
                 break;
+            }
             case Cue::Hurt:
-                play(Sfx::Error, 0.8f, 0.8f);
+                sound(Sfx::EmberHurt);
                 particles_.burst(rng, at, kFire, 10, 380.0f);
                 shake_ = std::max(shake_, 0.3f);
                 flash_ = 0.3f;
                 break;
             case Cue::Heal:
-                play(Sfx::Perfect, 1.25f, 0.5f);
+                sound(ev.value > 0.0f ? Sfx::EmberHeartPickup : Sfx::EmberHeal);
                 particles_.burst(rng, at, kThreat, 8, 200.0f);
                 break;
             case Cue::Flare:
-                play(Sfx::Perfect, 0.6f, 0.9f);
-                play(Sfx::Swoosh, 0.5f, 0.8f);
+                sound(Sfx::EmberFlare);
                 effect(Cue::Flare, at, 0.55f);
                 shake_ = std::max(shake_, 0.3f);
                 break;
             case Cue::Glim:
-                if (quiet_[1] <= 0.0f) {
-                    play(Sfx::Attach, 2.0f, 0.12f);
-                    quiet_[1] = 0.07f;
+                if (time_ - heard_[static_cast<int>(Sfx::EmberGlim)] > 0.6f) glimStreak_ = 0;
+                if (time_ - heard_[static_cast<int>(Sfx::EmberGlim)] >= 0.06f) {
+                    sound(Sfx::EmberGlim, 1.0f, 1.0f + 0.06f * std::min(glimStreak_++, 12), 0.06f);
                 }
                 break;
             case Cue::Recover:
-                play(Sfx::Perfect, 0.9f, 0.8f);
+                sound(Sfx::EmberRecover);
                 particles_.burst(rng, at, kGlim, 20, 360.0f);
                 say("Glim recovered", kGlim);
                 dirty_ = true;
                 break;
             case Cue::Death:
-                play(Sfx::GameOver1, 1.0f, 0.8f);
+                app_.mixer().stop(Sfx::Count);
+                sound(Sfx::EmberDeath);
                 particles_.burst(rng, at, kFire, 30, 480.0f);
                 shake_ = 0.4f;
                 dirty_ = true;
                 break;
             case Cue::Respawn:
+                sound(Sfx::EmberRespawn);
                 follow(0.0f, true);
                 dirty_ = true;
                 break;
             case Cue::Lantern:
-                play(Sfx::Perfect, 0.9f, 0.7f);
+                sound(ev.value > 0.0f ? Sfx::EmberRest : Sfx::EmberLantern);
                 particles_.burst(rng, at, kFireHot, 14, 220.0f);
                 say(ev.value > 0.0f ? "Rested" : "Lantern lit", kFireHot);
                 dirty_ = true;
                 break;
             case Cue::Chest:
-                play(Sfx::Attach, 1.0f, 0.8f);
+                sound(Sfx::EmberChest);
                 particles_.burst(rng, at, theme::kGold, 16, 320.0f);
                 dirty_ = true;
                 break;
             case Cue::Ability:
-                play(Sfx::Perfect, 0.75f, 1.0f);
+                sound(Sfx::EmberAbility);
                 particles_.burst(rng, at, kGlim, 30, 420.0f);
                 if (live) {
                     banner_ = Banner{};
@@ -352,64 +377,65 @@ void EmberScreen::react() {
                 break;
             case Cue::Break:
                 particles_.burst(rng, at, theme::kTextDim, 7, 300.0f);
-                if (quiet_[2] <= 0.0f) {
-                    play(Sfx::Place, 0.6f, 0.9f);
-                    quiet_[2] = 0.2f;
-                }
+                sound(Sfx::EmberBreak, 1.0f, vary(), 0.2f);
                 shake_ = std::max(shake_, 0.15f);
                 dirty_ = true;
                 break;
             case Cue::Choice:
-                play(Sfx::Select, 0.8f, 0.8f);
+                sound(Sfx::EmberChoice);
                 choiceTime_ = 0.0f;
                 cursor_ = 1;
                 break;
-            case Cue::BossStart:
-                play(Sfx::Error, 0.5f, 0.9f);
+            case Cue::BossStart: {
+                static constexpr Sfx kRoars[World::kBosses] = {Sfx::EmberRoarBramble, Sfx::EmberRoarPrism,
+                                                               Sfx::EmberRoarForge, Sfx::EmberRoarSnuffer};
+                sound(kRoars[static_cast<int>(ev.value)]);
                 toastTime_ = 0.0f;  // the health bar carries the name
                 shake_ = 0.4f;
                 break;
+            }
             case Cue::BossDown:
-                play(Sfx::Perfect, 0.6f, 1.0f);
+                app_.mixer().stop(Sfx::Count);
+                sound(Sfx::EmberBossDie);
+                // The first two guardians leave an ability, which has its own fanfare.
+                if (static_cast<int>(ev.value) == World::kRegions - 1) sound(Sfx::EmberEmber);
                 particles_.burst(rng, at, kFireHot, 60, 700.0f);
                 effect(Cue::Flare, at, 0.8f);
                 shake_ = 0.6f;
                 if (ev.value < World::kRegions) say("Ember claimed", kFire);
                 dirty_ = true;
                 break;
-            case Cue::Telegraph: play(Sfx::Select, 0.55f, 0.2f); break;
             case Cue::SealOpen:
-                play(Sfx::Perfect, 0.5f, 1.0f);
+                sound(Sfx::EmberSeal);
                 say("The seal breaks. Press DOWN to descend", kFire);
                 shake_ = 0.5f;
                 dirty_ = true;
                 break;
-            case Cue::Sealed: say("Sealed. It needs three embers", theme::kTextDim); break;
-            case Cue::Ward:
-                play(Sfx::Attach, 0.8f, 0.8f);
+            case Cue::Sealed:
+                sound(Sfx::EmberSealed);
+                say("Sealed. It needs three embers", theme::kTextDim);
                 break;
+            case Cue::Ward: sound(Sfx::EmberWard); break;
             case Cue::WardBreak:
-                play(Sfx::Place, 1.5f, 0.9f);
+                sound(Sfx::EmberWardBreak);
                 particles_.burst(rng, at, theme::kGold, 16, 380.0f);
                 break;
             case Cue::Hush:
-                play(Sfx::Swoosh, 0.4f, 0.9f);
+                sound(Sfx::EmberHush);
                 effect(Cue::Frost, at, 0.5f).value = 14.0f * kTile;
                 break;
-            case Cue::Lance: {
-                play(Sfx::Swoosh, 0.7f, 0.9f);
-                play(Sfx::Perfect, 1.4f, 0.6f);
+            case Cue::Lance:
+                sound(Sfx::EmberLance);
                 effect(Cue::Lance, at, 0.35f).value = ev.value;
                 shake_ = std::max(shake_, 0.25f);
                 break;
-            }
             case Cue::Recall:
-                play(Sfx::Perfect, 1.1f, 0.6f);
+                sound(Sfx::EmberRecall);
                 particles_.burst(rng, at, kGlim, 24, 300.0f);
                 follow(0.0f, true);
                 break;
             case Cue::Denied:
-                play(Sfx::Error, 1.2f, 0.35f);
+                sound(Sfx::EmberDenied, 1.0f, 1.0f, 0.2f);
                 {
                     const Art art = static_cast<Art>(static_cast<int>(ev.value));
                     if (!game_.owns(art)) say("That power is still out there", theme::kTextDim);
@@ -417,7 +443,7 @@ void EmberScreen::react() {
                 }
                 break;
             case Cue::Victory:
-                play(Sfx::Perfect, 0.7f, 1.0f);
+                sound(Sfx::EmberVictory);
                 if (live) {
                     EmberGame::clearSave(app_.save());
                     app_.save().flush();
@@ -427,6 +453,38 @@ void EmberScreen::react() {
         }
     }
     events.count = 0;
+}
+
+// Sounds that follow what the hero is doing rather than a single moment.
+void EmberScreen::heroSounds() {
+    const Hero& hero = game_.hero();
+    const int stride = static_cast<int>(run_ / kPi);
+    if (stride != stride_ && run_ > 0.0f && hero.dashTime <= 0.0f) {
+        static constexpr Sfx kSteps[] = {Sfx::EmberStep1, Sfx::EmberStep2, Sfx::EmberStep3};
+        sound(kSteps[app_.rng().below(3)], 0.9f, 1.0f, 0.1f);
+    }
+    stride_ = stride;
+    if (hero.wall != 0 && !hero.grounded && hero.velocity.y > 1.0f) sound(Sfx::EmberSlide, 1.0f, 1.0f, 0.2f);
+
+    if (hero.healing > 0.0f && wasHealing_ <= 0.0f) sound(Sfx::EmberHealCharge);
+    if (hero.healing <= 0.0f && wasHealing_ > 0.0f) app_.mixer().stop(Sfx::EmberHealCharge);
+    if (hero.recalling <= 0.0f && wasRecalling_ > 0.0f) app_.mixer().stop(Sfx::EmberRecallCharge);
+    if (game_.hushed() <= 0.0f && wasHushed_ > 0.0f) sound(Sfx::EmberHushEnd);
+    wasHealing_ = hero.healing;
+    wasRecalling_ = hero.recalling;
+    wasHushed_ = game_.hushed();
+}
+
+// The region's theme, or the guardian's while one is awake.
+void EmberScreen::updateMusic(float level) {
+    static constexpr Music kRegionMusic[] = {Music::Moss, Music::Crystal, Music::Forge, Music::Heart};
+    Music track = Music::Moss;  // also the title screen
+    if (phase_ != Phase::Ready) {
+        if (game_.won()) track = Music::Count;  // the fanfare has the floor
+        else if (!game_.boss().active()) track = kRegionMusic[region_];
+        else track = game_.boss().index == World::kBosses - 1 ? Music::Final : Music::Boss;
+    }
+    app_.mixer().music(track, level);
 }
 
 // --- Frame -----------------------------------------------------------------------
@@ -475,7 +533,6 @@ void EmberScreen::tick(float dt) {
     shake_ = std::max(0.0f, shake_ - dt);
     flash_ = std::max(0.0f, flash_ - dt);
     squash_ = approach(squash_, 0.0f, 10.0f, dt);
-    for (float& q : quiet_) q = std::max(0.0f, q - dt);
     particles_.update(dt);
     for (Effect& e : effects_) e.age += dt;
     if (banner_.open) banner_.age += dt;
@@ -490,13 +547,14 @@ void EmberScreen::tick(float dt) {
         if (dirty_) store();
         if (victoryTime_ > 0.0f) {
             victoryTime_ -= dt;
-            if (victoryTime_ <= 0.0f) finishRun();
+            if (victoryTime_ <= 0.0f) finishRun(false);
         }
     }
 
     const Hero& hero = game_.hero();
     if (hero.grounded && std::fabs(hero.velocity.x) > 0.5f) run_ += std::fabs(hero.velocity.x) * dt * 1.9f;
     else run_ = 0.0f;
+    if (phase_ == Phase::Playing && !banner_.open) heroSounds();
     if (hero.dashTime > 0.0f) trailAlpha_ = 1.0f;
     else trailAlpha_ = std::max(0.0f, trailAlpha_ - dt * 5.0f);
     for (int i = 4; i > 0; --i) trail_[i] = trail_[i - 1];
@@ -508,9 +566,17 @@ void EmberScreen::tick(float dt) {
         lastRegion_ = region_;
         region_ = region;
         regionBlend_ = 0.0f;
-        if (phase_ == Phase::Playing) say(ember::biome(region).name, ember::biome(region).detail);
+        if (phase_ == Phase::Playing) {
+            say(ember::biome(region).name, ember::biome(region).detail);
+            sound(Sfx::EmberRegion, 1.0f, 1.0f, 8.0f);
+        }
     }
     regionBlend_ = std::min(1.0f, regionBlend_ + dt * 1.5f);
+
+    // The music steps back for moments that matter.
+    updateMusic(game_.hushed() > 0.0f ? 0.2f : game_.dead() || banner_.open ? 0.35f
+                                           : game_.choosing()                ? 0.6f
+                                                                             : 1.0f);
 }
 
 // --- World drawing -----------------------------------------------------------------

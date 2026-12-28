@@ -74,8 +74,8 @@ void GameScreen::onKey(Key key, bool down) {
 void GameScreen::pause() {
     if (phase_ != Phase::Playing) return;
     setPhase(Phase::Paused);
+    onPause();  // may cut running effects, so the click comes after
     app_.mixer().play(Sfx::Select);
-    onPause();
 }
 
 void GameScreen::onSuspend() {
@@ -92,13 +92,14 @@ void GameScreen::commitBest() {
     }
 }
 
-void GameScreen::finishRun() {
+void GameScreen::finishRun(bool sting) {
     if (phase_ != Phase::Playing) return;
     setPhase(Phase::Over);
     commitBest();
     app_.save().flush();
-    const int sting = static_cast<int>(Sfx::GameOver1) + app_.rng().below(4);
-    app_.mixer().play(static_cast<Sfx>(sting));
+    if (!sting) return;
+    const int which = static_cast<int>(Sfx::GameOver1) + app_.rng().below(4);
+    app_.mixer().play(static_cast<Sfx>(which));
 }
 
 Rect GameScreen::drawModal(Renderer& r, float width, float height, float centerX, float dim) {

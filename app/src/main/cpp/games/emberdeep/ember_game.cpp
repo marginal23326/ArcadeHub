@@ -290,6 +290,7 @@ void EmberGame::down() {
             rock |= solid(t) && t != Tile::Cracked;
         }
         if (platform && !rock && !cracked) {
+            events_.sound(Sfx::EmberDrop, hero_.position);
             dropTime_ = 0.22f;
             hero_.grounded = false;
             coyote_ = 0.0f;
@@ -298,13 +299,14 @@ void EmberGame::down() {
             hero_.grounded = false;
             coyote_ = 0.0f;
             hero_.slamming = true;
+            events_.sound(Sfx::EmberDive, hero_.position);
         }
     } else if (has(kSlam) && !hero_.slamming) {
         hero_.slamming = true;
         hero_.dashTime = 0.0f;
         hero_.velocity = {0.0f, kSlamSpeed * 0.6f};
         carry_ = 0;
-        events_.add(Cue::Dash, hero_.center());
+        events_.sound(Sfx::EmberDive, hero_.center());
     }
 }
 
@@ -366,7 +368,7 @@ void EmberGame::cast(Art art) {
         case Art::Recall:
             hero_.recalling = kEps;
             hero_.healing = 0.0f;
-            events_.add(Cue::Telegraph, hero_.center());
+            events_.sound(Sfx::EmberRecallCharge, hero_.center());
             break;
         case Art::Count: break;
     }
@@ -537,6 +539,7 @@ void EmberGame::moveHero(float dt) {
 
 void EmberGame::startJump() {
     Vec2& v = hero_.velocity;
+    bool winged = false;
     if (hero_.grounded || coyote_ > 0.0f) {
         v.y = -kJumpSpeed;
         hero_.grounded = false;
@@ -552,12 +555,13 @@ void EmberGame::startJump() {
     } else if (has(kWings) && !airJump_) {
         v.y = -kAirJumpSpeed;
         airJump_ = true;
+        winged = true;
         hero_.slamming = false;
     } else {
         return;  // keep the press buffered
     }
     buffer_ = 0.0f;
-    events_.add(Cue::Jump, hero_.position);
+    events_.add(Cue::Jump, hero_.position, winged ? 1.0f : 0.0f);
 }
 
 void EmberGame::updateHero(float dt, int direction, bool downHeld) {

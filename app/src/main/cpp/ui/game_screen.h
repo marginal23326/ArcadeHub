@@ -37,7 +37,7 @@ protected:
     virtual const char* bestKey() const = 0;         // save key of the high score
 
     void pause();
-    void finishRun();  // ends the run, records the score, plays the sting
+    void finishRun(bool sting = true);  // ends the run and records the score
     int best() const { return app_.save().get(bestKey()); }
     void commitBest();
 

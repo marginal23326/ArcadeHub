@@ -149,6 +149,12 @@ void EmberGame::updateFoes(float dt) {
         e.timer -= step;
 
         // Whether there is floor to walk onto ahead.
+        // Calls made every so often while the hero is close.
+        auto call = [&](Sfx sound, float range, float every) {
+            if (e.timer > 0.0f || length(to) > range) return;
+            events_.sound(sound, e.position);
+            e.timer = every;
+        };
         auto edgeAhead = [&](int dir) {
             const float x = e.position.x + dir * (e.halfW() + 0.15f);
             const Tile t = world_.at(floorInt(x), floorInt(e.position.y + e.halfH() + 0.1f));
@@ -161,6 +167,7 @@ void EmberGame::updateFoes(float dt) {
                 e.velocity.x = e.facing * speed;
                 e.velocity.y = std::min(e.velocity.y + 40.0f * dt, 18.0f);
                 if (moveFoe(e, dt)) e.facing = -e.facing;
+                call(Sfx::EmberSkitter, 7.0f, 1.3f);
                 break;
             case Foe::Hopper:
                 e.velocity.y = std::min(e.velocity.y + 40.0f * dt, 18.0f);
@@ -173,6 +180,7 @@ void EmberGame::updateFoes(float dt) {
                         e.velocity = {e.facing * speed * (hunting ? 1.0f : 0.5f), -13.5f};
                         e.timer = 1.1f + rng_.unit() * 0.6f;
                         e.position.y -= 0.02f;
+                        if (length(to) < 12.0f) events_.sound(Sfx::EmberHop, e.position);
                     }
                 }
                 break;
@@ -187,6 +195,7 @@ void EmberGame::updateFoes(float dt) {
                                         3.0f, dt);
                 moveFoe(e, dt);
                 if (e.velocity.x != 0.0f) e.facing = e.velocity.x > 0 ? 1 : -1;
+                if (hunting) call(Sfx::EmberSwoop, 9.0f, 2.0f);
                 break;
             }
             case Foe::Spitter:
@@ -200,6 +209,7 @@ void EmberGame::updateFoes(float dt) {
                     if (length(to) < 12.0f && lineOfSight(from, target)) {
                         shoot(Shot::Spit, from, normalize(target - from) * (7.0f + region), 0.0f, true,
                               2.4f);
+                        events_.sound(Sfx::EmberSpit, from);
                     } else {
                         e.timer = 0.5f;
                     }
@@ -216,6 +226,7 @@ void EmberGame::updateFoes(float dt) {
                         e.state = 1;
                         e.timer = 0.55f;
                         e.facing = to.x > 0 ? 1 : -1;
+                        events_.sound(Sfx::EmberGrowl, e.position);
                     }
                 } else if (e.state == 1) {  // wind up
                     e.velocity.x = 0.0f;
@@ -223,11 +234,13 @@ void EmberGame::updateFoes(float dt) {
                     if (e.timer <= 0.0f) {
                         e.state = 2;
                         e.timer = 1.0f;
+                        events_.sound(Sfx::EmberRush, e.position);
                     }
                 } else if (e.state == 2) {  // charge
                     const bool ledge = e.grounded && edgeAhead(e.facing);
                     e.velocity.x = ledge ? 0.0f : e.facing * 11.0f * pace;
                     const bool wall = moveFoe(e, dt);
+                    if (wall) events_.sound(Sfx::EmberRumble, e.position);
                     if (wall || ledge || e.timer <= 0.0f) {
                         e.state = 3;
                         e.timer = 0.9f;
@@ -248,6 +261,7 @@ void EmberGame::updateFoes(float dt) {
                 e.velocity.y = approach(e.velocity.y, want.y, 1.6f, dt);
                 e.position = e.position + e.velocity * dt;  // walls mean nothing to it
                 e.facing = to.x > 0 ? 1 : -1;
+                call(Sfx::EmberWisp, 9.0f, 3.0f);
                 break;
             }
             case Foe::Count: break;
@@ -346,6 +360,7 @@ void EmberGame::explode(Vec2 at, float radius, float damage) {
     }
     if (boss_.active() && length(boss_.position - at) < radius + boss_.radius) damageBoss(damage);
     events_.add(Cue::Explode, at, radius);
+    events_.sound(Sfx::EmberExplosion, at);
 }
 
 void EmberGame::updateWeapons(float dt) {
@@ -406,11 +421,13 @@ void EmberGame::updateWeapons(float dt) {
                 if (e.alive && e.shield <= 0.0f && length(e.position - p) < e.halfW() + 0.35f) {
                     e.shield = cooldown(0.45f);
                     damageFoe(e, damage, at);
+                    events_.sound(Sfx::EmberFirefly, p);
                 }
             }
             if (boss_.active() && boss_.shield <= 0.0f &&
                 length(boss_.position - p) < boss_.radius + 0.3f) {
                 boss_.shield = cooldown(0.3f);
+                events_.sound(Sfx::EmberFirefly, p);
                 damageBoss(damage);
             }
         }
@@ -485,7 +502,7 @@ void EmberGame::updateWeapons(float dt) {
             const Vec2 d = target - at;
             const Vec2 velocity{d.x / flight, d.y / flight - 0.5f * 30.0f * flight};
             shoot(Shot::Bomb, at, velocity, (14.0f + 6.0f * (lv - 1)) * power, false, 1.4f);
-            events_.add(Cue::Shoot, at);
+            events_.add(Cue::Shoot, at, 1.0f);
             weaponWait_[5] = cooldown(2.5f);
         }
     }
@@ -542,14 +559,22 @@ void EmberGame::updateProjectiles(float dt) {
                 explode(p.position, 2.2f + 0.25f * level(Perk::Bombs), p.damage);
                 break;
             case Shot::Seed:
-                if (wall) addHazard(HazardKind::Blast, p.position, 0.35f, 0.18f, 1.6f);
+                if (wall) {
+                    if (Hazard* h = addHazard(HazardKind::Blast, p.position, 0.35f, 0.18f, 1.6f)) {
+                        h->cry = Sfx::EmberPodBurst;
+                    }
+                }
                 break;
             case Shot::Anvil:
                 if (wall) {
                     const float floorY = std::floor(p.position.y);
                     addHazard(HazardKind::Pool, {p.position.x, floorY}, 0.25f, 3.2f, 1.3f);
                     events_.add(Cue::Explode, p.position, 1.3f);
+                    events_.sound(Sfx::EmberSizzle, p.position);
                 }
+                break;
+            case Shot::Spit:
+                if (wall) events_.sound(Sfx::EmberSplat, p.position);
                 break;
             default: break;
         }
@@ -591,6 +616,7 @@ void EmberGame::updateHazards(float dt) {
         if (!h.active()) continue;
         if (!before && h.kind == HazardKind::Root) events_.add(Cue::Explode, h.position, 0.6f);
         if (!before && h.kind == HazardKind::Blast) events_.add(Cue::Explode, h.position, h.size);
+        if (!before && h.cry != Sfx::Count) events_.sound(h.cry, h.position);
         if (h.kind == HazardKind::Vine || h.kind == HazardKind::Wave) h.position.x += h.speed * dt;
 
         const Vec2 feet = hero_.position, mid = hero_.center();
@@ -672,7 +698,7 @@ void EmberGame::updatePickups(float dt) {
                 p.alive = false;
                 if (p.heart) {
                     hero_.hp = std::min(maxHp(), hero_.hp + 1);
-                    events_.add(Cue::Heal, target);
+                    events_.add(Cue::Heal, target, 1.0f);
                 } else {
                     glim_ += p.value;
                     total_ += p.value;

@@ -32,12 +32,19 @@ struct SfxFile {
 };
 
 constexpr SfxFile kSounds[] = {
-    {Sfx::Select, "sfx/select.wav"},       {Sfx::Error, "sfx/error.wav"},
-    {Sfx::Place, "sfx/place.wav"},         {Sfx::Perfect, "sfx/perfect.wav"},
-    {Sfx::Swoosh, "sfx/swoosh.wav"},       {Sfx::Attach, "sfx/attach.wav"},
-    {Sfx::Pop, "sfx/pop.wav"},
-    {Sfx::GameOver1, "sfx/gameover1.wav"}, {Sfx::GameOver2, "sfx/gameover2.wav"},
-    {Sfx::GameOver3, "sfx/gameover3.wav"}, {Sfx::GameOver4, "sfx/gameover4.wav"},
+#define ARCADEHUB_SOUND_FILE(name, path) {Sfx::name, path},
+    ARCADEHUB_SOUNDS(ARCADEHUB_SOUND_FILE)
+#undef ARCADEHUB_SOUND_FILE
+};
+
+struct MusicFile {
+    Music id;
+    const char* path;
+};
+constexpr MusicFile kMusic[] = {
+#define ARCADEHUB_MUSIC_FILE(name, path) {Music::name, path},
+    ARCADEHUB_MUSIC(ARCADEHUB_MUSIC_FILE)
+#undef ARCADEHUB_MUSIC_FILE
 };
 
 }  // namespace
@@ -47,6 +54,7 @@ bool App::init(AssetSource& assets, const std::string& savePath, const std::stri
     rng_.reseed(seed);
     if (!renderer_.font().parse(assets.load("font.bin"))) return false;
     for (const SfxFile& sound : kSounds) mixer_.load(sound.id, assets.load(sound.path));
+    for (const MusicFile& music : kMusic) mixer_.loadMusic(music.id, assets.load(music.path));
     save_.open(savePath, legacyPath);
 
     mixer_.setEnabled(soundEnabled());
