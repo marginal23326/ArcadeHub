@@ -14,8 +14,8 @@ constexpr float kTouchSlop = 1.5f;      // jellies this close count as touching
 constexpr float kMaxRise = 420.0f;      // contacts never fling a jelly up faster than this
 constexpr float kShakeRise = 920.0f;    // the same while a shake is throwing them
 
-constexpr float kRadii[JellyJarGame::kTiers] = {28.0f,  37.0f,  49.0f,  59.0f,  73.0f, 90.0f,
-                                                106.0f, 124.0f, 145.0f, 168.0f, 194.0f};
+constexpr float kRadii[JellyJarGame::kTiers] = {28.0f,  37.0f,  49.0f,  59.0f,  73.0f, 86.0f,
+                                                99.0f, 113.0f, 128.0f, 145.0f, 165.0f};
 
 }  // namespace
 
@@ -27,6 +27,7 @@ void JellyJarGame::reset(Rng& rng) {
     for (Jelly& j : jellies_) j.alive = false;
     used_ = score_ = chain_ = bestChain_ = biggest_ = charge_ = 0;
     chainTime_ = cooldown_ = grace_ = 0.0f;
+    heat_ = jam_ = 0.0f;
     over_ = false;
     current_ = 0;
     next_ = dealTier(rng);
@@ -76,10 +77,24 @@ bool JellyJarGame::drop(float x, Rng& rng) {
     j.alive = true;
     used_ = std::max(used_, slot + 1);
 
+    chain_ = 0;  // whatever merges now is this drop's doing
+    chainTime_ = 0.0f;
+
     biggest_ = std::max(biggest_, current_);
     current_ = next_;
     next_ = dealTier(rng);
     cooldown_ = kDropDelay;
+    return true;
+}
+
+bool JellyJarGame::rush() {
+    if (over_) return false;
+    if (jam_ <= 0.0f) {
+        heat_ += 1.0f;
+        if (heat_ < kRushLimit) return false;
+        heat_ = 0.0f;
+    }
+    jam_ = kJamTime;  // tapping on keeps it jammed
     return true;
 }
 
@@ -200,7 +215,7 @@ void JellyJarGame::merge(int a, int b, JellyEvents& events) {
     chain_ = chainTime_ > 0.0f ? chain_ + 1 : 1;
     chainTime_ = kChainWindow;
     bestChain_ = std::max(bestChain_, chain_);
-    const int multiplier = std::min(chain_, kMaxMultiplier);
+    const int multiplier = chainMultiplier(chain_);
     const int points = (tier < kTiers ? tierPoints(tier) : kPopBonus) * multiplier;
     score_ += points;
     charge_ = std::min(kShakeCost, charge_ + tier);
@@ -308,6 +323,8 @@ JellyEvents JellyJarGame::update(float dt) {
     cooldown_ = std::max(0.0f, cooldown_ - dt);
     chainTime_ = std::max(0.0f, chainTime_ - dt);
     grace_ = std::max(0.0f, grace_ - dt);
+    heat_ = std::max(0.0f, heat_ - dt);
+    jam_ = std::max(0.0f, jam_ - dt);
 
     for (int i = 0; i < used_; ++i) {
         Jelly& j = jellies_[i];

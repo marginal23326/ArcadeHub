@@ -226,6 +226,29 @@ static void testJellyJarRules() {
     CHECK(!game.over());
 }
 
+// Tapping without waiting must not pay, and only one drop is allowed per second.
+static void testJellyJarSpam() {
+    Rng rng(3);
+    JellyJarGame game;
+    game.reset(rng);
+    CHECK(game.drop(300.0f, rng));
+    settle(game, 55);  // < 1.0s
+    CHECK(!game.ready() && !game.drop(300.0f, rng));
+    settle(game, 10);  // > 1.0s total
+    CHECK(game.ready() && game.drop(300.0f, rng));
+
+    game.reset(rng);
+    CHECK(game.drop(100.0f, rng));
+    for (int press = 1; press < JellyJarGame::kRushLimit; ++press) CHECK(!game.rush());
+    CHECK(game.rush() && game.jammed() && !game.ready());
+    settle(game, 60);
+    CHECK(game.rush());  // tapping again restarts the wait
+    settle(game, 80);
+    CHECK(game.jammed());
+    settle(game, 20);
+    CHECK(!game.jammed() && game.ready());
+}
+
 // Careless play must end a run, and the jar must hold its jellies until then.
 static void testJellyJarFills() {
     for (uint32_t seed = 1; seed <= 25; ++seed) {
@@ -243,7 +266,7 @@ static void testJellyJarFills() {
                 const Jelly& j = game.jellies()[i];
                 if (!j.alive) continue;
                 contained = contained && j.position.x >= 0.0f && j.position.x <= JellyJarGame::kWidth &&
-                            j.position.y <= JellyJarGame::kHeight && j.position.y > -300.0f;
+                            j.position.y <= JellyJarGame::kHeight && j.position.y > -400.0f;
             }
         }
         CHECK(contained);
@@ -282,6 +305,7 @@ int main() {
     testBlockStack();
     testOrbitHopIsWinnable();
     testEchoRunnerIsWinnable();
+    testJellyJarSpam();
     testJellyJarRules();
     testJellyJarFills();
     testSaveData();

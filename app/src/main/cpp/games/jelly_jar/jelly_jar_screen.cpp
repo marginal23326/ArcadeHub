@@ -60,7 +60,7 @@ void JellyJarScreen::fillDemo() {
     restart();
     for (int i = 0; i < 44; ++i) {
         game_.drop(app_.rng().range(0.0f, Game::kWidth), app_.rng());
-        for (int f = 0; f < 30; ++f) game_.update(1.0f / 60.0f);
+        for (int f = 0; f < 61; ++f) game_.update(1.0f / 60.0f);
     }
 }
 
@@ -84,7 +84,14 @@ void JellyJarScreen::playKey(Key key, bool down) {
                                  Game::tierRadius(game_.current()));
             break;
         case Key::Ok:
-            tryDrop();
+            if (game_.ready()) {
+                tryDrop();
+            } else {
+                // One early press is remembered; a flurry of them jams the dropper.
+                const bool already = game_.jammed();
+                dropQueued_ = !game_.rush();
+                if (!dropQueued_ && !already) mixer.play(Sfx::Error, 0.8f, 0.8f);
+            }
             break;
         case Key::Down:
             game_.swap();
@@ -123,7 +130,7 @@ void JellyJarScreen::autopilot(float dt) {
     demoWait_ -= dt;
     if (demoWait_ > 0.0f) return;
     tryDrop();
-    demoWait_ = 0.85f;
+    demoWait_ = 1.05f;
 
     demoTarget_ = app_.rng().range(60.0f, Game::kWidth - 60.0f);
     for (int i = 0; i < Game::kCapacity; ++i) {
@@ -253,9 +260,12 @@ void JellyJarScreen::drawJellies(Renderer& r) {
 
 void JellyJarScreen::drawDropper(Renderer& r) {
     const float radius = Game::tierRadius(game_.current());
-    const float x = Game::clampX(aimX_, radius);
+    const bool playing = phase_ == Phase::Playing || phase_ == Phase::Paused;
+    const bool jammed = game_.jammed();
+    // A jammed dropper rattles.
+    const float x = Game::clampX(aimX_, radius) + (jammed ? std::sin(time_ * 50.0f) * 6.0f : 0.0f);
     r.line({20.0f, kRailY}, {Game::kWidth - 20.0f, kRailY}, 6.0f, theme::kSurfaceHigh);
-    r.roundRect({x - 34.0f, kRailY - 14.0f, 68.0f, 28.0f}, 14.0f, kGlass);
+    r.roundRect({x - 34.0f, kRailY - 14.0f, 68.0f, 28.0f}, 14.0f, jammed ? theme::kDanger : kGlass);
 
     const bool ready = game_.ready();
     const float pop = easeOutCubic(reload_ / Game::kDropDelay);
@@ -268,6 +278,13 @@ void JellyJarScreen::drawDropper(Renderer& r) {
     jelly::draw(r, {x, Game::kDropY + std::sin(time_ * 4.0f) * 3.0f},
                 radius * (0.5f + 0.5f * pop), game_.current(), face);
     r.pop();
+
+    // Say why, and what to do about it.
+    if (playing && jammed) {
+        const float cx = clampf(x, 190.0f, Game::kWidth - 190.0f);
+        r.text(TextStyle::Label, "Jammed! Stop tapping", cx, kRailY - 44.0f, theme::kDanger,
+               Align::Center);
+    }
 }
 
 void JellyJarScreen::drawEffects(Renderer& r) {
@@ -346,8 +363,7 @@ void JellyJarScreen::drawHud(Renderer& r) {
     ui::stat(r, "BEST", std::max(best(), game_.score()), 96.0f, 296.0f, Align::Left, accent_);
 
     if (game_.chain() > 1) {
-        std::snprintf(text, sizeof(text), "CHAIN \xC3\x97%d",
-                      std::min(game_.chain(), Game::kMaxMultiplier));
+        std::snprintf(text, sizeof(text), "CHAIN \xC3\x97%d", Game::chainMultiplier(game_.chain()));
         r.text(TextStyle::Title, text, 96.0f, 488.0f, theme::kGold);
         r.roundRect({96.0f, 546.0f, 300.0f, 12.0f}, 6.0f, theme::kSurfaceHigh);
         r.roundRect({96.0f, 546.0f, 300.0f * game_.chainLeft(), 12.0f}, 6.0f, theme::kGold);
@@ -404,7 +420,7 @@ void JellyJarScreen::drawReady(Renderer& r) {
 
     const char* rows[4] = {"Aim with LEFT and RIGHT, OK to drop",
                            "Two alike fuse into a bigger one",
-                           "Chain merges to multiply your points",
+                           "Set up one drop to merge many times",
                            "Don't let the jar fill past the line"};
     float y = card.y + 512.0f;
     for (int i = 0; i < 4; ++i, y += 58.0f) {
@@ -434,7 +450,7 @@ void JellyJarScreen::drawOver(Renderer& r) {
     jelly::draw(r, {left, card.y + 500.0f}, 56.0f, game_.biggest());
     r.text(TextStyle::Caption, "BEST CHAIN", right, card.y + 408.0f, theme::kTextFaint,
            Align::Center);
-    std::snprintf(text, sizeof(text), "\xC3\x97%d", game_.bestChain());
+    std::snprintf(text, sizeof(text), "\xC3\x97%d", Game::chainMultiplier(game_.bestChain()));
     r.text(TextStyle::Title, text, right, card.y + 500.0f, theme::kText, Align::Center);
 
     if (phaseTime_ >= kRetryDelay) {

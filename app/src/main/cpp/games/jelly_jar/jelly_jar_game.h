@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include "core/math.h"
@@ -8,6 +9,12 @@
 // Rules of Jelly Jar. Jellies are dropped into a jar; two of the same size that
 // touch fuse into the next size up. The run ends when a jelly stays above the
 // jar's danger line for too long.
+//
+// Two rules keep mindless tapping from paying off:
+//  - A chain only counts merges set off by the latest drop, so multipliers have
+//    to be built, not kept alive by dropping again.
+//  - Only one jelly can be dropped per second, and mashing the button while the
+//    dropper reloads jams it.
 //
 // Coordinates are local to the jar: x from 0 to kWidth, y downwards, with the
 // danger line at y = 0 and the floor at y = kHeight.
@@ -29,7 +36,7 @@ struct JellyMerge {
     Vec2 at;
     int tier = 0;     // size that was created; kTiers when two of the largest popped
     int points = 0;
-    int chain = 0;    // 1 for a lone merge, higher for quick follow-ups
+    int chain = 0;    // 1 for a lone merge, higher for follow-ups from the same drop
 };
 
 struct JellyEvents {
@@ -49,20 +56,29 @@ public:
     static constexpr int kTiers = 11;
     static constexpr int kDropTiers = 5;       // only the smallest sizes are dealt
     static constexpr int kCapacity = 128;
-    static constexpr float kDropDelay = 0.45f;
+    static constexpr float kDropDelay = 1.0f;  // one drop per second
     static constexpr float kOverLimit = 3.0f;  // seconds above the line that end a run
     static constexpr float kChainWindow = 1.1f;
-    static constexpr int kMaxMultiplier = 8;
-    static constexpr int kShakeCost = 130;     // merge energy needed for one shake
+    static constexpr int kMaxMultiplier = 9;
+    static constexpr int kShakeCost = 100;     // merge energy needed for one shake
+    static constexpr int kRushLimit = 4;       // early presses that jam the dropper
+    static constexpr float kJamTime = 1.5f;    // quiet needed to clear a jam
     static constexpr int kPopBonus = 1000;
 
     static float tierRadius(int tier);
     static int tierPoints(int tier);
+    // 1, 3, 5, 7, 9 for the first to fifth merge of a chain.
+    static int chainMultiplier(int chain) {
+        return std::max(1, std::min(2 * chain - 1, kMaxMultiplier));
+    }
 
     void reset(Rng& rng);
     // Drops the current jelly at x. False while the dropper is still reloading.
     bool drop(float x, Rng& rng);
     void swap();   // exchanges the current and the next jelly
+    // The button was pressed while the dropper was not ready. True when jammed.
+    bool rush();
+    bool jammed() const { return jam_ > 0.0f; }
     bool shake(Rng& rng);  // false unless fully charged
     JellyEvents update(float dt);
 
@@ -76,7 +92,7 @@ public:
     int count() const;
     int current() const { return current_; }
     int next() const { return next_; }
-    bool ready() const { return !over_ && cooldown_ <= 0.0f; }
+    bool ready() const { return !over_ && cooldown_ <= 0.0f && jam_ <= 0.0f; }
     bool over() const { return over_; }
     int score() const { return score_; }
     int chain() const { return chainTime_ > 0.0f ? chain_ : 0; }
@@ -106,5 +122,7 @@ private:
     float chainTime_ = 0.0f;
     float cooldown_ = 0.0f;
     float grace_ = 0.0f;  // the danger timers rest for this long after a shake
+    float heat_ = 0.0f;   // recent early presses, cooling by one a second
+    float jam_ = 0.0f;    // seconds until the dropper clears
     bool over_ = false;
 };

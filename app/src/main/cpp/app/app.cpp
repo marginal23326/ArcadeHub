@@ -46,6 +46,7 @@ bool App::init(AssetSource& assets, const std::string& savePath, const std::stri
     if (!renderer_.font().parse(assets.load("font.bin"))) return false;
     for (const SfxFile& sound : kSounds) mixer_.load(sound.id, assets.load(sound.path));
     save_.open(savePath, legacyPath);
+
     mixer_.setEnabled(soundEnabled());
     screen_ = makeScreen(ScreenId::Hub, *this);
     return true;
