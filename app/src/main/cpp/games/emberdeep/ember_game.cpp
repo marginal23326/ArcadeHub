@@ -126,9 +126,12 @@ void EmberGame::store(SaveData& save) const {
     put("TOTAL", total_);
     put("BOUGHT", bought_);
     put("DEATHS", deaths_);
-    put("PENDING", pending_ + (choiceCount_ > 0 ? 1 : 0));
+    put("PENDING", pending_);
+    int offer = 0;  // the open choice, a hex digit per card
+    for (int i = choiceCount_; i-- > 0;) offer = offer * 16 + static_cast<int>(choices_[i]) + 1;
+    put("OFFER", offer);
     put("CHARGE", static_cast<int>(charge_ * 1000.0f));
-    put("TIME", static_cast<int>(time_));
+    put("TIME", static_cast<int>(std::lround(time_ * 1000.0f)));
     put("CHESTS_LO", static_cast<int>(static_cast<uint32_t>(chests_)));
     put("CHESTS_HI", static_cast<int>(static_cast<uint32_t>(chests_ >> 32)));
     put("BROKEN_LO", static_cast<int>(static_cast<uint32_t>(broken_)));
@@ -165,7 +168,7 @@ bool EmberGame::load(const SaveData& save) {
     deaths_ = get("DEATHS");
     pending_ = std::max(0, std::min(get("PENDING"), 8));
     charge_ = clampf(get("CHARGE") / 1000.0f, 0.0f, static_cast<float>(kPips));
-    time_ = static_cast<float>(get("TIME"));
+    time_ = get("TIME") / 1000.0f;
     auto pair = [&](const char* lo, const char* hi) {
         return static_cast<uint64_t>(static_cast<uint32_t>(get(lo))) |
                static_cast<uint64_t>(static_cast<uint32_t>(get(hi))) << 32;
@@ -191,6 +194,13 @@ bool EmberGame::load(const SaveData& save) {
     hero_.hp = std::max(1, std::min(get("HP"), maxHp()));
     shade_.glim = std::max(0, get("SHADE_GLIM"));
     shade_.position = {get("SHADE_X") / 100.0f, get("SHADE_Y") / 100.0f};
+    for (int offer = get("OFFER"); offer > 0 && choiceCount_ < 3; offer /= 16) {
+        const int perk = offer % 16 - 1;
+        if (perk >= 0 && perk < static_cast<int>(Perk::Count)) {
+            choices_[choiceCount_++] = static_cast<Perk>(perk);
+        }
+    }
+    if (choosing()) events_.add(Cue::Choice, hero_.center());
     return true;
 }
 
@@ -260,8 +270,10 @@ void EmberGame::leap(int direction) {
 
 void EmberGame::down() {
     if (dead() || choosing()) return;
-    const bool twice = sinceDown_ < kDoubleTap;
-    sinceDown_ = 0.0f;
+    // A double tap casts the Flare. Only a tap with nothing else to do starts one,
+    // so dropping through a ledge and then diving never spends the focus.
+    const bool twice = sinceDown_ < kDoubleTap && hero_.grounded;
+    sinceDown_ = 1.0f;
     if (twice && charge_ >= kPips) {
         cast(Art::Flare);
         return;
@@ -300,6 +312,8 @@ void EmberGame::down() {
             coyote_ = 0.0f;
             hero_.slamming = true;
             events_.sound(Sfx::EmberDive, hero_.position);
+        } else {
+            sinceDown_ = 0.0f;
         }
     } else if (has(kSlam) && !hero_.slamming) {
         hero_.slamming = true;
@@ -529,7 +543,8 @@ void EmberGame::moveHero(float dt) {
         if (below - ty < 0.05f) {
             for (int x = floorInt(p.x - half + kEps); x <= floorInt(p.x + half - kEps); ++x) {
                 const Tile t = world_.at(x, ty);
-                ground |= blocksHero(t) || (t == Tile::Platform && dropTime_ <= 0.0f);
+                ground |= blocksHero(t) ||
+                          (t == Tile::Platform && dropTime_ <= 0.0f && p.y <= ty + kEps);
             }
         }
     }
@@ -556,10 +571,10 @@ void EmberGame::startJump() {
         v.y = -kAirJumpSpeed;
         airJump_ = true;
         winged = true;
-        hero_.slamming = false;
     } else {
         return;  // keep the press buffered
     }
+    hero_.slamming = false;  // any jump pulls out of a slam
     buffer_ = 0.0f;
     events_.add(Cue::Jump, hero_.position, winged ? 1.0f : 0.0f);
 }

@@ -27,7 +27,7 @@ struct Named {
 Named abilityText(int bit) {
     switch (bit) {
         case kSlam: return {"Stone Slam", "Press DOWN in mid air to smash cracked rock"};
-        case kDash: return {"Cinder Dash", "Press UP to dash. It passes through veils"};
+        case kDash: return {"Cinder Dash", "Double-tap LEFT or RIGHT to dash through veils"};
         case kWings: return {"Wax Wings", "Press OK again in mid air to jump twice"};
         case kClaws: return {"Wick Claws", "Push into a wall and press OK to climb"};
         default: return {"Wax Vigor", "One more heart, for good"};
@@ -103,7 +103,6 @@ void EmberScreen::reset() {
     for (float& t : heard_) t = -100.0f;
     stride_ = glimStreak_ = 0;
     wasHealing_ = wasRecalling_ = wasHushed_ = 0.0f;
-    cursor_ = 1;
     choiceTime_ = 0.0f;
     dirty_ = false;
 }
@@ -192,7 +191,6 @@ void EmberScreen::playKey(Key key, bool down) {
         // A moment's grace, so a jump pressed late does not choose for you.
         if (pick >= 0 && choiceTime_ > 0.45f) {
             game_.choose(pick);
-            cursor_ = 1;
             choiceTime_ = 0.0f;
             app_.mixer().play(Sfx::EmberPick);
             react();
@@ -204,11 +202,8 @@ void EmberScreen::playKey(Key key, bool down) {
     switch (key) {
         case Key::Left: game_.press(-1); break;
         case Key::Right: game_.press(1); break;
-        case Key::Ok: game_.jump(); break;
-        case Key::Up:
-            if (game_.has(kDash)) game_.dash();
-            else game_.jump();
-            break;
+        case Key::Ok:
+        case Key::Up: game_.jump(); break;
         case Key::Down: game_.down(); break;
         case Key::Num0: pause(); break;
         default:
@@ -384,7 +379,7 @@ void EmberScreen::react() {
             case Cue::Choice:
                 sound(Sfx::EmberChoice);
                 choiceTime_ = 0.0f;
-                cursor_ = 1;
+                cursor_ = game_.choiceCount() / 2;  // the middle card, or the only one
                 break;
             case Cue::BossStart: {
                 static constexpr Sfx kRoars[World::kBosses] = {Sfx::EmberRoarBramble, Sfx::EmberRoarPrism,
@@ -492,14 +487,20 @@ void EmberScreen::updateMusic(float level) {
 void EmberScreen::follow(float dt, bool snap) {
     const Hero& hero = game_.hero();
     const Vec2 at = hero.center();
-    Vec2 goal{at.x - kViewW * 0.5f + hero.facing * 2.0f, at.y - kViewH * 0.54f};
-    if (hero.velocity.y > 14.0f) goal.y += 3.0f;  // see where the fall is going
-    if (phase_ == Phase::Ready) goal = {at.x - kDemoX / kTile, at.y - kDemoY / kTile};
-    if (game_.boss().active()) {  // the whole arena, held still
+    // See where a fall is going, but only once it drops below where the hero last
+    // stood, so an ordinary jump never moves the view for it.
+    if (snap || hero.grounded || hero.wall != 0) footing_ = hero.position.y;
+    const float fallen = clampf(hero.position.y - footing_ - 0.5f, 0.0f, 3.0f);
+    lookDown_ = snap ? fallen : approach(lookDown_, fallen, 6.0f, dt);
+
+    Vec2 goal{at.x - kViewW * 0.5f + hero.facing * 2.0f, at.y - kViewH * 0.54f + lookDown_};
+    if (phase_ == Phase::Ready) {
+        goal = {at.x - kDemoX / kTile, at.y - kDemoY / kTile};
+    } else if (game_.boss().active()) {  // the whole arena, held still
         const BossRoom& room = game_.world().boss(game_.boss().index);
-        goal = {static_cast<float>(room.x), room.y + 3.0f};  // floor clear of the hotbar
-    }
-    if (phase_ != Phase::Ready) {
+        // The floor clear of the hotbar, even if that looks past the bottom of the world.
+        goal = {static_cast<float>(room.x), room.y + 3.0f};
+    } else {
         goal.x = clampf(goal.x, 0.0f, World::kWidth - kViewW);
         goal.y = clampf(goal.y, 0.0f, World::kHeight - kViewH);
     }
@@ -555,6 +556,10 @@ void EmberScreen::tick(float dt) {
     if (hero.grounded && std::fabs(hero.velocity.x) > 0.5f) run_ += std::fabs(hero.velocity.x) * dt * 1.9f;
     else run_ = 0.0f;
     if (phase_ == Phase::Playing && !banner_.open) heroSounds();
+    if (length(hero.position - trail_[0]) > 2.0f) {  // warped: leave no streak behind
+        for (Vec2& t : trail_) t = hero.position;
+        trailAlpha_ = 0.0f;
+    }
     if (hero.dashTime > 0.0f) trailAlpha_ = 1.0f;
     else trailAlpha_ = std::max(0.0f, trailAlpha_ - dt * 5.0f);
     for (int i = 4; i > 0; --i) trail_[i] = trail_[i - 1];
@@ -784,11 +789,14 @@ void EmberScreen::drawMap(Renderer& r, Vec2 origin, Vec2 cell, int firstRow, int
         for (int j = regionStart; j < std::min(regionStart + World::kRegionRows * World::kCols, World::kChunks); ++j) {
             entered |= game_.seen(j);
         }
-        if (!entered || !inRows(c)) continue;
-        const Vec2 p = corner(c);
-        r.roundRect({p.x + gap * 0.5f, p.y + gap * 0.5f, cell.x * 2.0f - gap, cell.y * 2.0f - gap}, full ? 14.0f : 6.0f,
+        // Two rows tall, of which the minimap may show only one.
+        const int top = std::max(c / World::kCols, firstRow);
+        const int shown = std::min(c / World::kCols + 2, lastRow) - top;
+        if (!entered || shown <= 0) continue;
+        const Vec2 p{corner(c).x, origin.y + (top - firstRow) * cell.y};
+        r.roundRect({p.x + gap * 0.5f, p.y + gap * 0.5f, cell.x * 2.0f - gap, cell.y * shown - gap}, full ? 14.0f : 6.0f,
                     game_.bossDown(i) ? theme::kSurfaceHigh : mix(theme::kSurface, kThreat, 0.4f));
-        const Vec2 m = p + cell;
+        const Vec2 m{p.x + cell.x, p.y + cell.y * shown * 0.5f};
         const float s = dot * 2.2f;
         if (game_.bossDown(i)) {
             r.ellipse(m, s * 0.6f, s * 0.6f, theme::kTextFaint);

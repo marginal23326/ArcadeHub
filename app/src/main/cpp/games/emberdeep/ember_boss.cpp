@@ -96,7 +96,8 @@ void EmberGame::endBoss() {
 }
 
 void EmberGame::damageBoss(float damage) {
-    if (!boss_.active() || boss_.state == kIntro) return;
+    // A hero who fell this frame takes no guardian down with them.
+    if (!boss_.active() || boss_.state == kIntro || dead()) return;
     boss_.hp -= damage;
     boss_.flash = 0.1f;
     gainCharge(damage / boss_.maxHp * 6.0f);
@@ -165,17 +166,19 @@ void EmberGame::bossBramble(float dt) {
 
     if (b.pattern == 1) {  // roots march out toward the hero
         if (b.step == 0) b.anchor = {toward, 0.0f};
-        const float march = b.position.x + b.anchor.x * (2.6f + b.step * 2.3f);
-        if (march > room.x + 1.5f && march < room.x + World::kArenaW - 1.5f) {
-            if (Hazard* h = addHazard(HazardKind::Root, {march, floor}, 0.75f, 0.45f, 0.7f)) {
-                h->cry = Sfx::EmberRoot;
-            }
-            if (b.phase > 0) {
-                const float back = b.position.x - b.anchor.x * (2.6f + b.step * 2.3f);
-                addHazard(HazardKind::Root, {back, floor}, 0.75f, 0.45f, 0.7f);
-            }
+        const float reach = 2.6f + b.step * 2.3f;
+        auto root = [&](float way) {
+            const float x = b.position.x + way * b.anchor.x * reach;
+            if (x <= room.x + 1.5f || x >= room.x + World::kArenaW - 1.5f) return false;
+            Hazard* h = addHazard(HazardKind::Root, {x, floor}, 0.75f, 0.45f, 0.7f);
+            if (h) h->cry = Sfx::EmberRoot;
+            return h != nullptr;
+        };
+        const bool front = root(1.0f);
+        const bool back = b.phase > 0 && root(-1.0f);  // and behind, once it is hurt
+        if ((front || back) && b.step % 3 == 0) {
+            events_.sound(Sfx::EmberRumble, {b.position.x, floor});
         }
-        if (b.step % 3 == 0) events_.sound(Sfx::EmberRumble, {march, floor});
         b.timer = 0.14f;
         if (++b.step >= 11) {
             b.state = kRest;
@@ -404,8 +407,8 @@ void EmberGame::bossForge(float dt) {
             events_.sound(Sfx::EmberMagnet, b.position);
         } else if (b.timer > 0.0f) {
             // Drags, but a walking hero can still pull away.
-            const float pull = (b.position.x > hero_.position.x ? 1.0f : -1.0f) * (3.6f + 0.6f * b.phase);
-            const float nx = hero_.position.x + pull * dt;
+            const float reach = (3.6f + 0.6f * b.phase) * dt;
+            const float nx = hero_.position.x + clampf(b.position.x - hero_.position.x, -reach, reach);
             constexpr float half = Hero::kWidth * 0.5f;
             if (hero_.dashTime <= 0.0f &&
                 !boxBlocked(nx - half, hero_.position.y - Hero::kHeight, nx + half, hero_.position.y)) {

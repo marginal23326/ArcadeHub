@@ -100,6 +100,7 @@ struct Enemy {
     float flash = 0;   // lit up after a hit
     float slow = 0;    // seconds of frost left
     float shield = 0;  // seconds before a firefly can hit again
+    bool dived = false;  // already struck by the slam in progress
     Foe foe = Foe::Crawler;
     int state = 0;
     int facing = 1;
@@ -259,6 +260,7 @@ private:
     void spawnFoe(const Spawn& spawn, int chunk, int index);
     void updateFoes(float dt);
     bool moveFoe(Enemy& e, float dt);  // true when it ran into a wall
+    bool shiftFoe(Enemy& e, float dx);  // sideways; true when a wall stopped it
     void damageFoe(Enemy& e, float damage, Vec2 from);
     void damageBoss(float damage);
     void updateWeapons(float dt);

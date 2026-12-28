@@ -64,8 +64,8 @@ void drawBackdrop(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, 
         const uint32_t h = hash(i, 7);
         const float x = i * kSpan - shift + static_cast<float>(h % 160);
         const float w = 70.0f + static_cast<float>((h >> 8) % 90);
-        const float top = std::fmod(static_cast<float>((h >> 4) % 700) - drop, 700.0f);
-        const float y = top < 0.0f ? top + 700.0f : top;
+        // Lengths swell and shrink as the view sinks; a wave, so none ever snaps.
+        const float y = 350.0f + 350.0f * std::sin((static_cast<float>((h >> 4) % 700) - drop) * (kTau / 1400.0f));
         triangle(r, {x - w, -20.0f}, {x + w, -20.0f}, {x, y * 0.55f + 60.0f}, haze);
         triangle(r, {x + kSpan * 0.5f - w, 1100.0f}, {x + kSpan * 0.5f + w, 1100.0f},
                  {x + kSpan * 0.5f, 1060.0f - (700.0f - y) * 0.6f}, haze);

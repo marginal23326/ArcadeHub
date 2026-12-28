@@ -94,19 +94,24 @@ void EmberGame::activateFoes() {
     }
 }
 
+bool EmberGame::shiftFoe(Enemy& e, float dx) {
+    const float hw = e.halfW(), hh = e.halfH();
+    const float nx = e.position.x + dx;
+    const int tx = floorInt(dx > 0 ? nx + hw : nx - hw);
+    for (int y = floorInt(e.position.y - hh + 0.02f); y <= floorInt(e.position.y + hh - 0.02f); ++y) {
+        if (stops(world_.at(tx, y))) return true;
+    }
+    e.position.x = nx;
+    return false;
+}
+
 bool EmberGame::moveFoe(Enemy& e, float dt) {
     const float hw = e.halfW(), hh = e.halfH();
     bool wall = false;
     e.grounded = false;
     if (e.velocity.x != 0.0f) {
-        const float nx = e.position.x + e.velocity.x * dt;
-        const float edge = e.velocity.x > 0 ? nx + hw : nx - hw;
-        const int tx = floorInt(edge);
-        for (int y = floorInt(e.position.y - hh + 0.02f); y <= floorInt(e.position.y + hh - 0.02f); ++y) {
-            wall |= stops(world_.at(tx, y));
-        }
-        if (!wall) e.position.x = nx;
-        else e.velocity.x = 0.0f;
+        wall = shiftFoe(e, e.velocity.x * dt);
+        if (wall) e.velocity.x = 0.0f;
     }
     if (e.velocity.y != 0.0f) {
         const float ny = e.position.y + e.velocity.y * dt;
@@ -140,6 +145,7 @@ void EmberGame::updateFoes(float dt) {
         e.flash = std::max(0.0f, e.flash - dt);
         e.shield = std::max(0.0f, e.shield - dt);
         e.slow = std::max(0.0f, e.slow - dt);
+        if (!hero_.slamming) e.dived = false;
         if (hush_ > 0.0f) continue;  // frozen, and harmless to touch
         const float pace = (e.slow > 0.0f ? 0.45f : 1.0f);
         const int region = World::regionOfTile(floorInt(e.position.y));
@@ -271,8 +277,9 @@ void EmberGame::updateFoes(float dt) {
         const Vec2 gap = hero_.center() - e.position;
         if (std::fabs(gap.x) < e.halfW() + Hero::kWidth * 0.5f - 0.1f &&
             std::fabs(gap.y) < e.halfH() + Hero::kHeight * 0.5f - 0.15f) {
-            if (hero_.slamming) {
-                damageFoe(e, (14.0f + 4.0f * embers()) * might(), hero_.center());
+            if (hero_.slamming) {  // once per dive, however many frames it overlaps
+                if (!e.dived) damageFoe(e, (14.0f + 4.0f * embers()) * might(), hero_.center());
+                e.dived = true;
             } else {
                 hurt(1, e.position);
             }
@@ -286,7 +293,7 @@ void EmberGame::damageFoe(Enemy& e, float damage, Vec2 from) {
     e.flash = 0.12f;
     const float push = e.position.x >= from.x ? 1.0f : -1.0f;
     if (e.foe == Foe::Flyer || e.foe == Foe::Wisp) e.velocity = normalize(e.position - from) * 5.0f;
-    else if (!e.elite && e.foe != Foe::Charger && e.foe != Foe::Spitter) e.position.x += push * 0.08f;
+    else if (!e.elite && e.foe != Foe::Charger && e.foe != Foe::Spitter) shiftFoe(e, push * 0.08f);
     events_.add(Cue::Hit, e.position);
     if (e.hp > 0.0f) return;
 
@@ -522,10 +529,17 @@ void EmberGame::updateProjectiles(float dt) {
         }
         p.position = p.position + p.velocity * dt;
 
-        const Tile tile = world_.at(floorInt(p.position.x), floorInt(p.position.y));
-        const bool wall = p.kind != Shot::Orb &&
-                          (stops(tile) || (p.falls && p.velocity.y > 0 && tile == Tile::Platform &&
-                                           p.kind != Shot::Bomb));
+        auto blocked = [&](float x) {
+            const Tile t = world_.at(floorInt(x), floorInt(p.position.y));
+            return stops(t) || (p.falls && p.velocity.y > 0 && t == Tile::Platform && p.kind != Shot::Bomb);
+        };
+        bool wall = p.kind != Shot::Orb && blocked(p.position.x);
+        // An anvil meeting the side of something slides down it, so its fire lands on a floor.
+        if (wall && p.kind == Shot::Anvil && !blocked(p.position.x - p.velocity.x * dt)) {
+            p.position.x -= p.velocity.x * dt;
+            p.velocity.x = 0.0f;
+            wall = false;
+        }
         bool hit = wall;
 
         if (p.hostile) {

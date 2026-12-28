@@ -70,6 +70,7 @@ private:
     Banner banner_;
 
     Vec2 camera_;  // top left corner of the view, in tiles
+    float footing_ = 0.0f, lookDown_ = 0.0f;  // where the hero last stood; extra view below
     Vec2 trail_[5];
     float trailAlpha_ = 0.0f;
     float time_ = 0.0f, shake_ = 0.0f, flash_ = 0.0f, run_ = 0.0f, squash_ = 0.0f;
@@ -85,7 +86,7 @@ private:
     Color toastColor_;
     float toastTime_ = 0.0f;
 
-    int cursor_ = 1;          // upgrade card under the cursor
+    int cursor_ = 0;          // upgrade card under the cursor
     float choiceTime_ = 0.0f;
     int menu_ = 0;            // title screen: 0 continue, 1 new run
     bool confirmErase_ = false;
