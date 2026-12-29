@@ -425,7 +425,7 @@ void EmberGame::lance() {
     for (Projectile& p : projectiles_) {
         if (p.alive && p.hostile && inBeam(p.position, p.radius, p.radius)) p.alive = false;
     }
-    if (boss_.active() && inBeam(boss_.position, boss_.radius, boss_.radius)) damageBoss(damage * 1.8f);
+    if (boss_.active() && inBeam(boss_.middle(), boss_.half().x, boss_.half().y)) damageBoss(damage * 1.8f);
     lanceWait_ = 0.5f;
     hero_.invulnerable = std::max(hero_.invulnerable, 0.3f);
     events_.add(Cue::Lance, at, facing);
@@ -699,7 +699,7 @@ void EmberGame::updateHero(float dt, int direction, bool downHeld) {
                     damageFoe(e, (14.0f + 4.0f * embers()) * might(), hero_.center());
                 }
             }
-            if (boss_.active() && length(boss_.position - hero_.center()) < boss_.radius + 2.0f) {
+            if (boss_.active() && boss_.gap(hero_.center()) < 2.0f) {
                 damageBoss(30.0f * might());
             }
             hero_.invulnerable = std::max(hero_.invulnerable, 0.25f);

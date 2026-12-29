@@ -334,8 +334,8 @@ bool EmberGame::nearestTarget(Vec2 from, float range, bool sight, Vec2& out, int
             found = true;
         }
     }
-    if (boss_.fighting() && length(boss_.position - from) - boss_.radius < best) {
-        out = boss_.position;
+    if (boss_.fighting() && boss_.gap(from) < best) {
+        out = boss_.middle();
         found = true;
     }
     return found;
@@ -365,7 +365,7 @@ void EmberGame::explode(Vec2 at, float radius, float damage) {
     for (Enemy& e : enemies_) {
         if (e.alive && length(e.position - at) < radius + e.halfW()) damageFoe(e, damage, at);
     }
-    if (boss_.fighting() && length(boss_.position - at) < radius + boss_.radius) damageBoss(damage);
+    if (boss_.fighting() && boss_.gap(at) < radius) damageBoss(damage);
     events_.add(Cue::Explode, at, radius);
     events_.sound(Sfx::EmberExplosion, at);
 }
@@ -392,7 +392,7 @@ void EmberGame::updateWeapons(float dt) {
                     hit = true;
                 }
             }
-            if (boss_.fighting() && length(boss_.position - at) - boss_.radius < reach) {
+            if (boss_.fighting() && boss_.gap(at) < reach) {
                 damageBoss(damage);
                 hit = true;
             }
@@ -432,7 +432,7 @@ void EmberGame::updateWeapons(float dt) {
                 }
             }
             if (boss_.fighting() && boss_.shield <= 0.0f &&
-                length(boss_.position - p) < boss_.radius + 0.3f) {
+                boss_.gap(p) < 0.3f) {
                 boss_.shield = cooldown(0.3f);
                 events_.sound(Sfx::EmberFirefly, p);
                 damageBoss(damage);
@@ -452,7 +452,7 @@ void EmberGame::updateWeapons(float dt) {
                     damageFoe(e, damage, at);
                 }
             }
-            if (boss_.fighting() && length(boss_.position - at) < radius + boss_.radius) {
+            if (boss_.fighting() && boss_.gap(at) < radius) {
                 boss_.slow = 1.5f;
                 damageBoss(damage);
             }
@@ -481,11 +481,11 @@ void EmberGame::updateWeapons(float dt) {
                 }
             }
             const bool boss = boss_.fighting() && !struckBoss &&
-                              length(boss_.position - from) - boss_.radius < best;
+                              boss_.gap(from) < best;
             if (boss) {
                 struckBoss = true;
-                events_.add(Cue::Zap, from, 0.0f, boss_.position);
-                from = boss_.position;
+                events_.add(Cue::Zap, from, 0.0f, boss_.middle());
+                from = boss_.middle();
                 damageBoss(damage);
             } else if (pick >= 0) {
                 struck |= 1u << pick;
@@ -560,7 +560,7 @@ void EmberGame::updateProjectiles(float dt) {
                 }
             }
             if (!hit && boss_.fighting() &&
-                length(boss_.position - p.position) < boss_.radius + p.radius) {
+                boss_.gap(p.position) < p.radius) {
                 hit = true;
                 if (p.kind == Shot::Bolt) damageBoss(p.damage);
             }

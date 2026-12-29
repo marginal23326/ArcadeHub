@@ -156,6 +156,13 @@ struct Boss {
     bool active() const { return index >= 0; }
     bool beaten() const { return active() && fall > 0.0f; }
     bool fighting() const { return active() && fall <= 0.0f; }
+
+    // What can be hit: a rounded box fitted to the drawn body. Vines, blades,
+    // claws and horns reach past it and are only for show.
+    Vec2 middle() const;
+    Vec2 half() const;
+    // How far `p` is from the body, grown by `reach`; zero or less is touching.
+    float gap(Vec2 p, Vec2 reach = {}) const;
 };
 
 struct Shade {

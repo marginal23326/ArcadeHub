@@ -67,6 +67,30 @@ void EmberGame::resetBoss() {
     boss_ = Boss{};
 }
 
+namespace {
+
+struct Body {
+    float lift, halfW, halfH, round;  // in radii; lift moves the middle up
+};
+constexpr Body kBody[World::kBosses] = {
+    {0.0f, 1.25f, 1.0f, 0.7f},    // the Matron's bloom
+    {0.0f, 0.9f, 1.18f, 0.55f},   // the Warden's gem
+    {0.0f, 1.5f, 1.0f, 0.45f},    // the Colossus, shoulders to fists
+    {0.25f, 1.05f, 1.2f, 0.75f},  // the Snuffer's bell and shroud
+};
+
+}  // namespace
+
+Vec2 Boss::middle() const { return {position.x, position.y - kBody[index].lift * radius}; }
+
+Vec2 Boss::half() const { return {kBody[index].halfW * radius, kBody[index].halfH * radius}; }
+
+float Boss::gap(Vec2 p, Vec2 reach) const {
+    const float round = kBody[index].round * radius;
+    const Vec2 d = p - middle(), core = half() + reach - Vec2{round, round};
+    return length({std::max(std::fabs(d.x) - core.x, 0.0f), std::max(std::fabs(d.y) - core.y, 0.0f)}) - round;
+}
+
 void EmberGame::fellBoss() {
     const int index = boss_.index;
     boss_.hp = 0.0f;
@@ -170,12 +194,10 @@ void EmberGame::updateBoss(float dt) {
     }
 
     const BossRoom& room = world_.boss(boss_.index);
-    boss_.position.x = clampf(boss_.position.x, room.x + 1 + boss_.radius,
-                              room.x + World::kArenaW - 1 - boss_.radius);
+    boss_.position.x = clampf(boss_.position.x, room.x + 1 + boss_.half().x,
+                              room.x + World::kArenaW - 1 - boss_.half().x);
 
-    const Vec2 gap = hero_.center() - boss_.position;
-    if (std::fabs(gap.x) < boss_.radius + 0.15f && std::fabs(gap.y) < boss_.radius + 0.4f &&
-        length(gap) < boss_.radius + 0.55f) {
+    if (boss_.gap(hero_.center(), {0.15f, 0.45f}) <= 0.0f) {  // a little kind to the hero
         hurt(1, boss_.position);
     }
 }
@@ -414,7 +436,7 @@ void EmberGame::bossForge(float dt) {
             if (b.position.y >= ground && b.velocity.y > 0.0f) {
                 b.position.y = ground;
                 for (float dir : {-1.0f, 1.0f}) {
-                    if (Hazard* h = addHazard(HazardKind::Wave, {b.position.x + dir * b.radius, floor},
+                    if (Hazard* h = addHazard(HazardKind::Wave, {b.position.x + dir * b.half().x, floor},
                                               0.05f, 1.6f, 0.6f)) {
                         h->speed = dir * (9.0f + 1.0f * b.phase);
                     }

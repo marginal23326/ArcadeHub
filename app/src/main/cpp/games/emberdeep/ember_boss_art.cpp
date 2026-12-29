@@ -479,11 +479,13 @@ void drawBoss(Renderer& r, const Boss& b, Vec2 heroAt, float floorAt, float time
         const Color light = rgb(kLight[b.index]);
         r.glow(c, R * (1.0f + 2.0f * dying), light.alpha(0.7f * dying));
         const int rays = 3 + static_cast<int>(dying * 8.0f);
-        for (int i = 0; i < rays; ++i) {  // each a soft beam with a white core
+        for (int i = 0; i < rays; ++i) {  // splinters of light, each with a white core
             const float a = i * 2.39996f + time * 0.5f, reach = R * (1.0f + (i % 3) * 0.3f + 1.6f * dying);
-            for (const float half : {0.06f, 0.018f}) {
-                const Vec2 ray[3] = {c, c + fromAngle(a - half) * reach, c + fromAngle(a + half) * reach};
-                r.polygon(ray, 3, (half > 0.03f ? light : kWhite).alpha(0.2f + 0.4f * dying));
+            const Vec2 out = fromAngle(a), side{-out.y, out.x};
+            for (const float part : {1.0f, 0.4f}) {
+                const Vec2 ray[3] = {c + side * (R * 0.13f * part), c - side * (R * 0.13f * part),
+                                     c + out * (reach * (0.6f + 0.4f * part))};
+                r.polygon(ray, 3, (part > 0.5f ? light : kWhite).alpha(0.25f + 0.45f * dying));
             }
         }
     }
