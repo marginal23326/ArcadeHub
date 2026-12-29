@@ -74,6 +74,7 @@ private:
     Vec2 trail_[5];
     float trailAlpha_ = 0.0f;
     float time_ = 0.0f, shake_ = 0.0f, flash_ = 0.0f, run_ = 0.0f, squash_ = 0.0f;
+    float freeze_ = 0.0f;  // a held breath when a slam lands
     float heard_[static_cast<int>(Sfx::Count)] = {};  // when each sound last played
     int stride_ = 0;       // footfalls of the current walk
     int glimStreak_ = 0;   // motes gathered in a row, each a little higher

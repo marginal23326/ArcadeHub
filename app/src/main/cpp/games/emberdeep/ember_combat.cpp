@@ -306,7 +306,7 @@ void EmberGame::updateFoes(float dt) {
         if (std::fabs(gap.x) < e.halfW() + Hero::kWidth * 0.5f - 0.1f &&
             std::fabs(gap.y) < e.halfH() + Hero::kHeight * 0.5f - 0.15f) {
             if (hero_.slamming) {  // once per dive, however many frames it overlaps
-                if (!e.dived) damageFoe(e, (14.0f + 4.0f * embers()) * might(), hero_.center());
+                if (!e.dived) damageFoe(e, slamDamage(), hero_.center());
                 e.dived = true;
             } else {
                 hurt(bite(region, e.elite), e.position);

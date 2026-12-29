@@ -94,7 +94,7 @@ void EmberGame::resetRun(uint32_t seed) {
     hero_.hp = maxHp();
     carry_ = lastDirection_ = tapDirection_ = 0;
     sinceDirection_ = sinceJump_ = sinceTap_ = sinceDown_ = 1.0f;
-    coyote_ = buffer_ = dropTime_ = dashCool_ = kick_ = hurtLock_ = downHeld_ = spikeWait_ = 0.0f;
+    coyote_ = buffer_ = dropTime_ = dashCool_ = kick_ = hurtLock_ = downHeld_ = spikeWait_ = slamWait_ = 0.0f;
     airJump_ = airDash_ = leaping_ = false;
     for (float& w : weaponWait_) w = 0.0f;
     orbit_ = 0.0f;
@@ -214,7 +214,7 @@ void EmberGame::place(Vec2 feet, uint8_t abilities) {
     hero_.hp = maxHp();
     carry_ = lastDirection_ = tapDirection_ = 0;
     sinceDirection_ = sinceJump_ = sinceTap_ = sinceDown_ = 1.0f;
-    coyote_ = buffer_ = dropTime_ = dashCool_ = kick_ = hurtLock_ = downHeld_ = spikeWait_ = 0.0f;
+    coyote_ = buffer_ = dropTime_ = dashCool_ = kick_ = hurtLock_ = downHeld_ = spikeWait_ = slamWait_ = 0.0f;
     airJump_ = airDash_ = leaping_ = false;
     deadTime_ = 0.0f;
     ward_ = hush_ = 0.0f;
@@ -312,18 +312,22 @@ void EmberGame::down() {
             hero_.grounded = false;
             coyote_ = 0.0f;
             hero_.slamming = true;
+            slamWait_ = kSlamCool;
             events_.sound(Sfx::EmberDive, hero_.position);
         } else {
             sinceDown_ = 0.0f;
         }
-    } else if (has(kSlam) && !hero_.slamming) {
+    } else if (has(kSlam) && !hero_.slamming && slamWait_ <= 0.0f) {
         hero_.slamming = true;
+        slamWait_ = kSlamCool;
         hero_.dashTime = 0.0f;
         hero_.velocity = {0.0f, kSlamSpeed * 0.6f};
         carry_ = 0;
         events_.sound(Sfx::EmberDive, hero_.center());
     }
 }
+
+float EmberGame::slamDamage() const { return (21.0f + 6.0f * embers()) * might(); }
 
 void EmberGame::dash() {
     if (dead() || choosing() || !has(kDash) || dashCool_ > 0.0f || hero_.dashTime > 0.0f) return;
@@ -592,6 +596,7 @@ void EmberGame::updateHero(float dt, int direction, bool downHeld) {
     kick_ = std::max(0.0f, kick_ - dt);
     hurtLock_ = std::max(0.0f, hurtLock_ - dt);
     spikeWait_ = std::max(0.0f, spikeWait_ - dt);
+    slamWait_ = std::max(0.0f, slamWait_ - dt);
     hero_.invulnerable = std::max(0.0f, hero_.invulnerable - dt);
     lanceWait_ = std::max(0.0f, lanceWait_ - dt);
     ward_ = std::max(0.0f, ward_ - dt);
@@ -697,11 +702,11 @@ void EmberGame::updateHero(float dt, int direction, bool downHeld) {
             for (Enemy& e : enemies_) {
                 if (e.alive && std::fabs(e.position.x - hero_.position.x) < 3.0f &&
                     std::fabs(e.position.y - hero_.position.y) < 1.6f) {
-                    damageFoe(e, (14.0f + 4.0f * embers()) * might(), hero_.center());
+                    damageFoe(e, slamDamage(), hero_.center());
                 }
             }
             if (boss_.active() && boss_.gap(hero_.center()) < 2.0f) {
-                damageBoss(30.0f * might());
+                damageBoss(45.0f * might());
             }
             hero_.invulnerable = std::max(hero_.invulnerable, 0.25f);
         }

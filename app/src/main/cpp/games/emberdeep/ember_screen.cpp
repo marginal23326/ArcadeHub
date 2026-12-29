@@ -63,7 +63,7 @@ void EmberScreen::reset() {
     particles_.clear();
     for (Effect& e : effects_) e.life = 0.0f;
     banner_ = Banner{};
-    shake_ = flash_ = run_ = squash_ = trailAlpha_ = toastTime_ = victoryTime_ = 0.0f;
+    shake_ = flash_ = freeze_ = run_ = squash_ = trailAlpha_ = toastTime_ = victoryTime_ = 0.0f;
     for (float& t : heard_) t = -100.0f;
     stride_ = glimStreak_ = 0;
     wasHealing_ = wasRecalling_ = wasHushed_ = 0.0f;
@@ -233,9 +233,17 @@ void EmberScreen::react() {
             case Cue::Dash: sound(Sfx::EmberDash); break;
             case Cue::Slam:
                 if (ev.value == 0.0f) sound(Sfx::EmberSlam);  // guardians bring their own
-                particles_.burst(rng, at, theme::kTextDim, 14, 420.0f);
-                effect(Cue::Slam, at, 0.3f);
-                shake_ = std::max(shake_, 0.22f);
+                if (ev.value == 0.0f) {  // the hero's own slam erupts
+                    particles_.burst(rng, at, theme::kTextDim, 22, 620.0f);
+                    particles_.burst(rng, at, kFireHot, 18, 520.0f);
+                    effect(Cue::Slam, at, 0.45f);
+                    shake_ = std::max(shake_, 0.4f);
+                    freeze_ = 0.07f;
+                } else {
+                    particles_.burst(rng, at, theme::kTextDim, 14, 420.0f);
+                    effect(Cue::Slam, at, 0.3f).value = ev.value;
+                    shake_ = std::max(shake_, 0.22f);
+                }
                 break;
             case Cue::Slash: {
                 sound(Sfx::EmberSlash, 1.0f, vary());
@@ -514,6 +522,8 @@ void EmberScreen::tick(float dt) {
 
     if (phase_ == Phase::Ready) {
         demo(dt);
+    } else if (phase_ == Phase::Playing && !banner_.open && freeze_ > 0.0f) {
+        freeze_ -= dt;
     } else if (phase_ == Phase::Playing && !banner_.open) {
         const int direction = (app_.held(Key::Right) ? 1 : 0) - (app_.held(Key::Left) ? 1 : 0);
         game_.update(dt, direction, app_.held(Key::Down));
@@ -599,7 +609,26 @@ void EmberScreen::drawHeroAndAllies(Renderer& r) {
             r.polygon(pts, 3, theme::kText.alpha(0.8f));
         }
     }
+    if (hero.slamming) {  // falling like a meteor
+        r.glow(feet, 100.0f, kFire.alpha(0.7f));
+        for (int i = -1; i <= 1; ++i) {
+            const float flicker = 26.0f * std::sin(time_ * 40.0f + i * 2.1f);
+            const Vec2 from{feet.x + i * 24.0f, feet.y - 40.0f};
+            const float length = (i == 0 ? 170.0f : 110.0f) + flicker;
+            r.line(from, {from.x, from.y - length}, i == 0 ? 20.0f : 10.0f, kFire.alpha(0.6f));
+            r.line(from, {from.x, from.y - length * 0.55f}, i == 0 ? 9.0f : 4.0f, kFireHot);
+        }
+    }
     ember::drawHero(r, feet, pose, time_);
+    if (hero.slamming) r.arc({feet.x, feet.y - 22.0f}, 44.0f, 9.0f, 0.25f, kPi - 0.5f, kFireHot, true);
+    // Over the head while the slam gathers strength: a down arrow in a filling ring.
+    if (game_.has(kSlam) && !hero.slamming && game_.slamWait() > 0.0f) {
+        const Vec2 at{feet.x, feet.y - 122.0f};
+        r.ellipse(at, 19.0f, 19.0f, theme::kBackground.alpha(0.75f));
+        r.arc(at, 16.0f, 5.0f, -kPi * 0.5f, kTau * (1.0f - game_.slamWait()), kFireHot, true);
+        r.line({at.x - 6.0f, at.y - 3.0f}, {at.x, at.y + 4.0f}, 4.0f, theme::kTextDim);
+        r.line({at.x + 6.0f, at.y - 3.0f}, {at.x, at.y + 4.0f}, 4.0f, theme::kTextDim);
+    }
 
     if (game_.warded() > 0.0f) {
         const float fade = game_.warded() < 2.0f && std::fmod(time_, 0.3f) < 0.15f ? 0.35f : 1.0f;
@@ -651,9 +680,31 @@ void EmberScreen::drawEffects(Renderer& r) {
                 r.glow(e.at, e.value * 1.3f, kFire.alpha(left * 0.9f));
                 r.ring(e.at, e.value * easeOutCubic(t), 7.0f, kFireHot.alpha(left));
                 break;
-            case Cue::Slam:
-                r.ellipse(e.at, 190.0f * easeOutCubic(t), 22.0f, theme::kText.alpha(0.4f * left));
+            case Cue::Slam: {
+                const float reach = 190.0f * easeOutCubic(t);
+                if (e.value != 0.0f) {  // a guardian's
+                    r.ellipse(e.at, reach, 22.0f, theme::kText.alpha(0.4f * left));
+                    break;
+                }
+                r.glow(e.at, 90.0f + reach, kFire.alpha(0.85f * left));
+                r.glow(e.at, 110.0f, theme::kText.alpha(saturate(1.0f - t * 3.0f)));
+                r.ellipse(e.at, reach * 1.1f, 26.0f, theme::kText.alpha(0.55f * left));
+                r.arc(e.at, reach, 18.0f * left + 2.0f, kPi, kPi, kFireHot.alpha(left), true);
+                // Fire bursts out of the ground in a wave to either side.
+                for (float side : {-1.0f, 1.0f}) {
+                    for (int i = 0; i < 4; ++i) {
+                        const float local = saturate((t - i * 0.12f) / 0.55f);
+                        if (local <= 0.0f || local >= 1.0f) continue;
+                        const float x = e.at.x + side * (30.0f + i * 46.0f);
+                        const float tall = (100.0f - i * 16.0f) * std::sin(local * kPi);
+                        const Vec2 outer[3] = {{x - 18.0f, e.at.y}, {x + side * 14.0f, e.at.y - tall}, {x + 18.0f, e.at.y}};
+                        const Vec2 inner[3] = {{x - 9.0f, e.at.y}, {x + side * 8.0f, e.at.y - tall * 0.6f}, {x + 9.0f, e.at.y}};
+                        r.polygon(outer, 3, kFire);
+                        r.polygon(inner, 3, kFireHot);
+                    }
+                }
                 break;
+            }
             case Cue::Flare:
                 r.glow(e.at, 200.0f + 900.0f * easeOutCubic(t), kFireHot.alpha(left * 0.8f));
                 r.ring(e.at, 1000.0f * easeOutCubic(t), 24.0f * left + 2.0f, theme::kText.alpha(left));

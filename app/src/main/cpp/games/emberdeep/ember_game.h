@@ -226,6 +226,10 @@ public:
     Events& events() { return events_; }
 
     uint8_t abilities() const { return abilities_; }
+    // A slam has to gather strength again before the next one in mid air.
+    static constexpr float kSlamCool = 2.5f;
+    float slamWait() const { return slamWait_ / kSlamCool; }  // 1 just used, 0 ready
+    float slamDamage() const;  // to a creature caught by it
     bool has(Ability a) const { return (abilities_ & a) != 0; }
     int level(Perk perk) const { return levels_[static_cast<int>(perk)]; }
     int maxHp() const { return 5 + level(Perk::Heart) + vigor_; }
@@ -339,6 +343,7 @@ private:
     float sinceTap_ = 1.0f, sinceDown_ = 1.0f;
     float coyote_ = 0.0f, buffer_ = 0.0f, dropTime_ = 0.0f, dashCool_ = 0.0f, kick_ = 0.0f;
     float hurtLock_ = 0.0f, downHeld_ = 0.0f, spikeWait_ = 0.0f;
+    float slamWait_ = 0.0f;
     bool airJump_ = false, airDash_ = false;
     Vec2 safe_;               // last solid ground, for spikes and the shade
 
