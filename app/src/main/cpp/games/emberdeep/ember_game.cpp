@@ -283,7 +283,7 @@ void EmberGame::down() {
         hero_.hp = maxHp();
         resetFoes();
         events_.add(Cue::Lantern, hero_.center(), 1.0f);
-        if (glim_ >= kindleCost()) {
+        if (canUpgrade() && glim_ >= kindleCost()) {
             glim_ -= kindleCost();
             ++bought_;
             ++pending_;
@@ -898,6 +898,13 @@ int EmberGame::score() const {
 
 // --- Upgrades ------------------------------------------------------------------
 
+bool EmberGame::canUpgrade() const {
+    for (int i = 0; i < static_cast<int>(Perk::Mend); ++i) {
+        if (levels_[i] < kPerks[i].max) return true;
+    }
+    return false;
+}
+
 void EmberGame::offerPerks() {
     if (choiceCount_ > 0 || pending_ <= 0 || boss_.beaten()) return;  // after the show
     Perk pool[static_cast<int>(Perk::Count)];
@@ -922,7 +929,12 @@ void EmberGame::offerPerks() {
         weight[i] = weight[count - 1];
         --count;
     }
-    if (filled < 3) choices_[filled++] = Perk::Mend;
+    // A rest or a felled guardian has already healed, so only a chest can get this.
+    if (filled < 3 && hero_.hp < maxHp()) choices_[filled++] = Perk::Mend;
+    if (filled == 0) {  // nothing left to give
+        pending_ = 0;
+        return;
+    }
     choiceCount_ = filled;
     --pending_;
     events_.add(Cue::Choice, hero_.center());

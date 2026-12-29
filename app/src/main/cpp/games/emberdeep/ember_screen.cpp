@@ -971,6 +971,7 @@ void EmberScreen::drawHud(Renderer& r) {
             if (game_.glim() < game_.kindleCost()) {
                 std::snprintf(text, sizeof(text), "Rest (upgrade: %d gems)", game_.kindleCost());
             }
+            if (!game_.canUpgrade()) std::snprintf(text, sizeof(text), "Rest");
             ui::hints(r, kHintX, kHintY, {{"v", text}}, theme::kText);
         } else if (game_.time() < 25.0f) {
             ui::hints(r, kHintX, kHintY, {{"<>", "Walk"}, {"OK", "Jump"}, {"v", "Drop"}, {"BACK", "Map"}}, theme::kText);

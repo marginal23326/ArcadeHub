@@ -210,6 +210,7 @@ public:
     Perk choice(int i) const { return choices_[i]; }
     void choose(int i);
     int kindleCost() const { return 40 + 30 * bought_; }
+    bool canUpgrade() const;  // some perk is not at its top level
     bool atLantern() const { return nearLantern_ >= 0; }
 
     // --- State --------------------------------------------------------------
