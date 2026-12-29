@@ -95,6 +95,39 @@ void flower(Renderer& r, Vec2 base, float tall, float size, float sway, Color pe
     r.ellipse(head, size * 0.14f, size * 0.14f, heart);
 }
 
+// --- Where the depths meet ------------------------------------------------------
+
+constexpr int kDepthRows = World::kRegionRows * World::kChunkH;
+
+// Smooth 0 to 1 noise along a line.
+float noise(float x, int salt) {
+    const float i = std::floor(x), f = x - i;
+    const int n = static_cast<int>(i);
+    return lerp(unit(hash(n, salt), 8), unit(hash(n + 1, salt), 8), f * f * (3.0f - 2.0f * f));
+}
+
+struct Strata {
+    int above;    // region over the seam
+    float below;  // share of the next one down, 0 to 1
+};
+
+// Two depths blend along a wandering seam. It stays within the three rows of
+// rock between their rooms (two of floor, one of ceiling), so every room keeps
+// its own surfaces.
+Strata strataAt(float x, float y) {
+    const int border = static_cast<int>(std::lround(y / kDepthRows));
+    const float off = y - static_cast<float>(border * kDepthRows);
+    if (border < 1 || border > World::kRegions || off <= -2.0f || off >= 1.0f) {
+        return {World::regionOfTile(std::max(0, static_cast<int>(y))), 0.0f};
+    }
+    // Stretched, as summed noise seldom reaches its limits by itself.
+    const float raw = 0.65f * noise(x * 0.27f, border) + 0.35f * noise(x * 0.71f, border + 8);
+    const float wave = saturate((raw - 0.5f) * 1.7f + 0.5f);
+    const float seam = border * kDepthRows - 1.45f + 1.9f * wave;
+    const float t = saturate((y - seam) / 0.9f + 0.5f);
+    return {border - 1, t * t * (3.0f - 2.0f * t)};
+}
+
 // --- What grows where ----------------------------------------------------------
 
 struct Cell {
@@ -610,7 +643,8 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
         }
     }
     auto cellAt = [&](int x, int y) {
-        return Cell{x, y, World::regionOfTile(std::max(0, y)), hash(x, y), x * T, y * T};
+        const Strata s = strataAt(x + 0.5f, y + 0.5f);
+        return Cell{x, y, s.above + (s.below >= 0.5f), hash(x, y), x * T, y * T};
     };
     auto isOpen = [&](int x, int y) { return world.at(x, y) != Tile::Rock; };
 
@@ -622,27 +656,48 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
 
     // Rock: a colour at every corner, so it sinks smoothly into the dark.
     for (int y = y0; y <= y1; ++y) {
-        const Biome& b = biome(World::regionOfTile(std::max(0, y)));
         const int j = y - y0;
+        // Rows a seam runs through change colour along their length.
+        const bool seamed = y > 2 && (y + 2) % kDepthRows <= 2;
         // Sum of the four tiles meeting at the corner left of column i: 0 to 8.
         auto corner = [&](int i, int jj) { return depth[jj][i] + depth[jj][i + 1] + depth[jj + 1][i] + depth[jj + 1][i + 1]; };
-        auto tone = [&](int sum) {
-            return sum <= 4 ? mix(b.lit, b.rock, sum / 4.0f) : mix(b.rock, b.deep, (sum - 4) / 4.0f);
+        auto tone = [&](float cx, float cy, float sum) {
+            auto of = [sum](const Biome& b) {
+                return sum <= 4.0f ? mix(b.lit, b.rock, sum / 4.0f) : mix(b.rock, b.deep, (sum - 4.0f) / 4.0f);
+            };
+            const Strata s = strataAt(cx, cy);
+            if (s.below <= 0.0f) return of(biome(s.above));
+            if (s.below >= 1.0f) return of(biome(s.above + 1));
+            return mix(of(biome(s.above)), of(biome(s.above + 1)), s.below);
         };
         for (int x = x0; x <= x1; ++x) {
             if (isOpen(x, y)) continue;
             const int i = x - x0;
             const int tl = corner(i, j), tr = corner(i + 1, j), bl = corner(i, j + 1), br = corner(i + 1, j + 1);
             int last = x;
-            if (tl == tr && tl == bl && tl == br) {  // merge flat stretches
+            if (!seamed && tl == tr && tl == bl && tl == br) {  // merge flat stretches
                 while (last < x1 && !isOpen(last + 1, y) && corner(last - x0 + 2, j) == tl &&
                        corner(last - x0 + 2, j + 1) == tl) {
                     ++last;
                 }
             }
-            const Vec2 p[4] = {{x * T, y * T}, {(last + 1) * T, y * T}, {(last + 1) * T, (y + 1) * T}, {x * T, (y + 1) * T}};
-            const Color k[4] = {tone(tl), tone(tr), tone(br), tone(bl)};
-            r.shadedQuad(p, k);
+            const float wide = static_cast<float>(last + 1 - x);
+            // `u` and `v` run 0 to 1 across the stretch.
+            auto at = [&](float u, float v) { return Vec2{(x + u * wide) * T, (y + v) * T}; };
+            auto shade = [&](float u, float v) {
+                return tone(x + u * wide, y + v, lerp(lerp(tl, tr, u), lerp(bl, br, u), v));
+            };
+            // Half tiles along a seam, so that its edge stays smooth.
+            const int cuts = seamed ? 2 : 1;
+            const float step = 1.0f / cuts;
+            for (int row = 0; row < cuts; ++row) {
+                for (int col = 0; col < cuts; ++col) {
+                    const float u = col * step, v = row * step;
+                    const Vec2 p[4] = {at(u, v), at(u + step, v), at(u + step, v + step), at(u, v + step)};
+                    const Color k[4] = {shade(u, v), shade(u + step, v), shade(u + step, v + step), shade(u, v + step)};
+                    r.shadedQuad(p, k);
+                }
+            }
             x = last;
         }
     }
@@ -652,10 +707,13 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
         for (int x = x0; x <= x1; ++x) {
             if (isOpen(x, y)) continue;
             const Cell c = cellAt(x, y);
-            const Biome& b = biome(c.region);
             const int d = depth[y - y0 + 1][x - x0 + 1];
             const uint32_t h = c.h;
-            if (d < 2 && h % (d == 0 ? 5 : 11) == 0) {
+            // Along a seam, stones of each depth lie scattered into the other.
+            const Strata s = strataAt(x + 0.5f, y + 0.5f);
+            const bool mixed = s.below > 0.0f && s.below < 1.0f;
+            if (d < 2 && h % (mixed ? 2 : d == 0 ? 5 : 11) == 0) {
+                const Biome& b = biome(mixed ? s.above + (unit(h, 24) < s.below) : c.region);
                 const Color face = d == 0 ? mix(b.lit, b.edge, 0.08f) : mix(b.rock, b.lit, 0.6f);
                 // Kept inside the tile, so no stone ever seems to hang in the air.
                 turn(r, Sprite::Rock, {c.left + 24.0f + unit(h, 6) * 12.0f, c.top + 22.0f + unit(h, 14) * 16.0f},
