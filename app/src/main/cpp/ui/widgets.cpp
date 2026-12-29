@@ -48,7 +48,7 @@ constexpr float kItemGap = 48.0f;
 
 }  // namespace
 
-void hints(Renderer& r, float centerX, float y, std::initializer_list<Hint> items) {
+void hints(Renderer& r, float centerX, float y, std::initializer_list<Hint> items, Color labelColor) {
     float total = 0.0f;
     for (const Hint& hint : items) {
         total += keyCapWidth(r, hint.key) + kCapGap + r.textWidth(TextStyle::Caption, hint.label);
@@ -59,7 +59,7 @@ void hints(Renderer& r, float centerX, float y, std::initializer_list<Hint> item
     for (const Hint& hint : items) {
         keyCap(r, x, y, hint.key);
         x += keyCapWidth(r, hint.key) + kCapGap;
-        r.text(TextStyle::Caption, hint.label, x, y, theme::kTextDim);
+        r.text(TextStyle::Caption, hint.label, x, y, labelColor);
         x += r.textWidth(TextStyle::Caption, hint.label) + kItemGap;
     }
 }

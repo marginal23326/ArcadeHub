@@ -18,7 +18,8 @@ struct Hint {
 void panel(Renderer& r, const Rect& area, Color fill = theme::kSurface);
 void chevron(Renderer& r, Vec2 center, float size, float angle, Color color);
 // Centred row of button hints.
-void hints(Renderer& r, float centerX, float y, std::initializer_list<Hint> items);
+void hints(Renderer& r, float centerX, float y, std::initializer_list<Hint> items,
+           Color labelColor = theme::kTextDim);
 // Label on the left, "< value >" on the right.
 void selector(Renderer& r, const Rect& area, std::string_view label, std::string_view value,
               bool focused, Color accent);

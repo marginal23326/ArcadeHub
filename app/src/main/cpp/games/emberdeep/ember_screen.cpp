@@ -208,7 +208,8 @@ void EmberScreen::playKey(Key key, bool down) {
         case Key::Down: game_.down(); break;
         case Key::Num0: pause(); break;
         default:
-            if (number >= 1 && number <= static_cast<int>(Art::Count)) {
+            // A key for a power not yet found does nothing at all.
+            if (number >= 1 && number <= static_cast<int>(Art::Count) && game_.owns(static_cast<Art>(number - 1))) {
                 game_.cast(static_cast<Art>(number - 1));
             }
             break;
@@ -442,8 +443,7 @@ void EmberScreen::react() {
                 sound(Sfx::EmberDenied, 1.0f, 1.0f, 0.2f);
                 {
                     const Art art = static_cast<Art>(static_cast<int>(ev.value));
-                    if (!game_.owns(art)) say("That power is still out there", theme::kTextDim);
-                    else if (game_.charge() < artInfo(art).cost) say("Not enough focus", theme::kTextDim);
+                    if (game_.charge() < artInfo(art).cost) say("Not enough focus", theme::kTextDim);
                 }
                 break;
             case Cue::Victory:
@@ -862,26 +862,24 @@ void EmberScreen::drawMap(Renderer& r, Vec2 origin, Vec2 cell, int firstRow, int
 void EmberScreen::drawHotbar(Renderer& r) {
     constexpr float size = 92.0f, step = 104.0f;
     const float top = 956.0f;
+    // Only the powers held, packed together: no gaps to hint at the others.
+    int shown = 0;
     for (int i = 0; i < static_cast<int>(Art::Count); ++i) {
         const Art art = static_cast<Art>(i);
-        const Rect slot{40.0f + i * step, top, size, size};
-        const bool owned = game_.owns(art);
+        if (!game_.owns(art)) continue;
+        const Rect slot{40.0f + shown++ * step, top, size, size};
         const bool ready = game_.canCast(art);
         r.roundRect(slot, 20.0f, theme::kBackground.alpha(0.78f));
         r.roundRectOutline(slot.inset(1.0f), 19.0f, ready ? 4.0f : 2.0f,
                            ready ? artColor(art) : theme::kStroke);
-        if (owned) {
-            r.push();
-            r.fade(ready ? 1.0f : 0.38f);
-            artIcon(r, art, {slot.cx(), slot.cy() - 4.0f}, 46.0f, time_);
-            r.pop();
-            const int cost = artInfo(art).cost;
-            for (int p = 0; p < cost; ++p) {
-                r.ellipse({slot.cx() + (p - (cost - 1) * 0.5f) * 14.0f, slot.bottom() - 13.0f}, 4.5f, 4.5f,
-                          ready ? artColor(art) : theme::kTextFaint);
-            }
-        } else {
-            r.text(TextStyle::Label, "?", slot.cx(), slot.cy(), theme::kTextFaint, Align::Center);
+        r.push();
+        r.fade(ready ? 1.0f : 0.38f);
+        artIcon(r, art, {slot.cx(), slot.cy() - 4.0f}, 46.0f, time_);
+        r.pop();
+        const int cost = artInfo(art).cost;
+        for (int p = 0; p < cost; ++p) {
+            r.ellipse({slot.cx() + (p - (cost - 1) * 0.5f) * 14.0f, slot.bottom() - 13.0f}, 4.5f, 4.5f,
+                      ready ? artColor(art) : theme::kTextFaint);
         }
         char key[2] = {static_cast<char>('1' + i), '\0'};
         r.ellipse({slot.x + 12.0f, slot.y + 4.0f}, 18.0f, 18.0f, theme::kSurfaceHigh);
@@ -954,11 +952,9 @@ void EmberScreen::drawHud(Renderer& r) {
     if (!banner_.open && !game_.choosing() && !boss.active() && !game_.dead()) {
         if (game_.atLantern()) {
             std::snprintf(text, sizeof(text), "Rest and kindle (%d glim)", game_.kindleCost());
-            r.roundRect({kHintX - 300.0f, kHintY - 34.0f, 600.0f, 68.0f}, 34.0f, theme::kBackground.alpha(0.8f));
-            ui::hints(r, kHintX, kHintY, {{"v", game_.glim() >= game_.kindleCost() ? text : "Rest"}});
+            ui::hints(r, kHintX, kHintY, {{"v", game_.glim() >= game_.kindleCost() ? text : "Rest"}}, theme::kText);
         } else if (game_.time() < 25.0f) {
-            r.roundRect({kHintX - 390.0f, kHintY - 34.0f, 780.0f, 68.0f}, 34.0f, theme::kBackground.alpha(0.8f));
-            ui::hints(r, kHintX, kHintY, {{"<>", "Walk"}, {"OK", "Jump"}, {"v", "Drop"}, {"BACK", "Map"}});
+            ui::hints(r, kHintX, kHintY, {{"<>", "Walk"}, {"OK", "Jump"}, {"v", "Drop"}, {"BACK", "Map"}}, theme::kText);
         }
     }
 

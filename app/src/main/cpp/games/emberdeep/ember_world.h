@@ -121,18 +121,16 @@ public:
 private:
     struct Gate { int chunk, side; };  // side of the door into the gate room
     Gate buildRegion(int region, int entryColumn, Rng& rng);
-    void buildGate(int region, Gate gate);
+    void buildGate(int region, Gate gate, Rng& rng);
     void buildHeart(int column);
     void carveChunk(int chunk);
-    void connect(int a, int b, bool open);
+    void connect(int a, int b, bool open, Rng& rng);
+    void buildLadder(int x, int top, Rng& rng);
     void buildArena(int index, int column, int row);
     void decorate(int chunk, Rng& rng);
     void addSpawns(int chunk, int region, Rng& rng);
-    // After everything else, and drawing nothing from the generator, so a saved
-    // seed still builds the same cave.
-    void placeVents(uint32_t seed);
-    // Gives every ladder its own shape, again without touching the generator.
-    void shapeLadders(uint32_t seed);
+    // After everything else: it needs the finished cave.
+    void placeVents(Rng& rng);
     void fill(int x, int y, int w, int h, Tile tile);
 
     std::vector<Tile> tiles_;
@@ -140,7 +138,7 @@ private:
     std::vector<Chest> chests_;
     std::vector<Lantern> lanterns_;
     std::vector<Vent> vents_;
-    std::vector<int> ladders_;  // the upper chunk of every shaft
+    int lastLadder_ = 0;
     std::vector<Crack> cracks_;
     std::vector<int> seal_;
     BossRoom bosses_[kBosses];

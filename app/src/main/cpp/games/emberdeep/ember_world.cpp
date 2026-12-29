@@ -31,8 +31,33 @@ void World::fill(int x, int y, int w, int h, Tile tile) {
 
 void World::carveChunk(int chunk) { fill(originX(chunk) + 1, originY(chunk) + 1, kW - 2, 7, Tile::Air); }
 
+// Three steps under the lid of a shaft, whose top row is `top`. The shaft is four
+// tiles wide (columns 6 to 9) with rock ceiling either side, so every step sits
+// under the opening, hanging out by one tile at most, and overlaps the next by at
+// least two: a jump straight up from the overlap always lands.
+void World::buildLadder(int x, int top, Rng& rng) {
+    struct Step { int8_t column, width; };
+    struct Shape { Step high; int8_t middleRow; Step middle, low; };
+    static constexpr Shape kShapes[] = {
+        {{6, 3}, 2, {7, 3}, {5, 4}},  // leaning left at the foot
+        {{7, 3}, 2, {6, 3}, {7, 4}},  // and its mirror
+        {{6, 4}, 3, {6, 3}, {7, 3}},  // tall middle step
+        {{6, 4}, 3, {7, 3}, {6, 3}},
+        {{7, 3}, 3, {6, 4}, {5, 5}},  // broad foot
+        {{6, 3}, 2, {6, 4}, {7, 4}},
+    };
+    constexpr int kCount = sizeof(kShapes) / sizeof(kShapes[0]);
+    int pick = rng.below(kCount - 1);
+    if (pick >= lastLadder_) ++pick;  // never two alike in a row
+    lastLadder_ = pick;
+    const Shape& s = kShapes[pick];
+    fill(x + s.high.column, top, s.high.width, 1, Tile::Platform);
+    fill(x + s.middle.column, top + s.middleRow, s.middle.width, 1, Tile::Platform);
+    fill(x + s.low.column, top + 5, s.low.width, 1, Tile::Platform);
+}
+
 // Joins two neighbouring chunks. `a` is the left or upper one.
-void World::connect(int a, int b, bool open) {
+void World::connect(int a, int b, bool open, Rng& rng) {
     const int x = originX(a), y = originY(a);
     if (row(a) == row(b)) {
         links_[a] |= kRight;
@@ -43,10 +68,9 @@ void World::connect(int a, int b, bool open) {
     }
     links_[a] |= kDown;
     links_[b] |= kUp;
-    ladders_.push_back(a);
     fill(x + 6, y + kFloor, 4, 3, Tile::Air);
-    // The lid of the shaft. The steps below it come from shapeLadders.
-    fill(x + 6, y + kFloor, 4, 1, Tile::Platform);
+    fill(x + 6, y + kFloor, 4, 1, Tile::Platform);  // the lid, level with the floor
+    buildLadder(x, originY(b), rng);
 }
 
 void World::buildArena(int index, int columnLeft, int topRow) {
@@ -170,7 +194,7 @@ World::Gate World::buildRegion(int region, int entryColumn, Rng& rng) {
     auto join = [&](int a, int b) {
         const bool horizontal = row(a) == row(b);
         const bool open = horizontal && rng.chance(0.45f);
-        connect(std::min(a, b), std::max(a, b), open);
+        connect(std::min(a, b), std::max(a, b), open, rng);
     };
     grow(entry);
     while (!frontier.empty()) {
@@ -201,7 +225,7 @@ World::Gate World::buildRegion(int region, int entryColumn, Rng& rng) {
     // The gate room hangs off one side of the cave.
     int side = rng.chance(0.5f) ? -1 : 1;
     if (exitColumn + side < 0 || exitColumn + side >= kCols || inArena(gate + side)) side = -side;
-    connect(std::min(gate, gate + side), std::max(gate, gate + side), false);
+    connect(std::min(gate, gate + side), std::max(gate, gate + side), false, rng);
 
     // Boss arena and its door.
     buildArena(region, arenaColumn, arenaRow);
@@ -329,9 +353,9 @@ World::Gate World::buildRegion(int region, int entryColumn, Rng& rng) {
 
 // The shaft out of a region and what bars it. Built once the region below has
 // been carved, or its ladder would be lost.
-void World::buildGate(int region, Gate gate) {
+void World::buildGate(int region, Gate gate, Rng& rng) {
     const int gx = originX(gate.chunk), gy = originY(gate.chunk);
-    if (region < kRegions - 1) connect(gate.chunk, gate.chunk + kCols, false);
+    if (region < kRegions - 1) connect(gate.chunk, gate.chunk + kCols, false, rng);
     links_[gate.chunk] |= kDown;
 
     std::vector<int> hole;
@@ -362,46 +386,14 @@ void World::buildHeart(int exitColumn) {
     room.sealedX = 0;
 }
 
-// Three steps under each lid. The shaft is four tiles wide (columns 6 to 9) with
-// rock ceiling either side, so every step sits under the opening, hanging out by
-// one tile at most, and overlaps the next by at least two: a jump straight up
-// from the overlap always lands.
-void World::shapeLadders(uint32_t seed) {
-    struct Step { int8_t column, width; };
-    struct Shape { Step high; int8_t middleRow; Step middle, low; };
-    static constexpr Shape kShapes[] = {
-        {{6, 3}, 2, {7, 3}, {5, 4}},  // leaning left at the foot
-        {{7, 3}, 2, {6, 3}, {7, 4}},  // and its mirror
-        {{6, 4}, 3, {6, 3}, {7, 3}},  // tall middle step
-        {{6, 4}, 3, {7, 3}, {6, 3}},
-        {{7, 3}, 3, {6, 4}, {5, 5}},  // broad foot
-        {{6, 3}, 2, {6, 4}, {7, 4}},
-    };
-    constexpr uint32_t kCount = sizeof(kShapes) / sizeof(kShapes[0]);
-    uint32_t previous = kCount;
-    for (const int a : ladders_) {
-        uint32_t h = seed ^ (static_cast<uint32_t>(a + 1) * 2654435761u);
-        h = (h ^ (h >> 15)) * 2246822519u;
-        uint32_t pick = (h >> 16) % kCount;
-        if (pick == previous) pick = (pick + 1) % kCount;  // never two alike in a row
-        previous = pick;
-        const Shape& s = kShapes[pick];
-        const int x = originX(a), top = originY(a) + kH;
-        fill(x + s.high.column, top, s.high.width, 1, Tile::Platform);
-        fill(x + s.middle.column, top + s.middleRow, s.middle.width, 1, Tile::Platform);
-        fill(x + s.low.column, top + 5, s.low.width, 1, Tile::Platform);
-    }
-}
-
-void World::placeVents(uint32_t seed) {
+void World::placeVents(Rng& rng) {
     vents_.clear();
     const int home = chunkAt(startX_, startY_ - 0.5f);
     for (int chunk = 0; chunk < kRegions * kRegionRows * kCols; ++chunk) {
         if (!links_[chunk] || chunk == home) continue;
         const int region = regionOfRow(row(chunk));
         const bool overhead = region == 1;
-        int best = -1;
-        uint32_t lowest = ~0u;
+        int fitting = 0;
         Vent pick{};
         for (int y = originY(chunk) + 1; y < originY(chunk) + kH; ++y) {
             for (int x = originX(chunk) + 1; x < originX(chunk) + kW - 1; ++x) {
@@ -424,19 +416,15 @@ void World::placeVents(uint32_t seed) {
                     clear &= x < b.x - 3 || x > b.x + kArenaW + 2 || y < b.y || y >= b.y + kArenaH;
                 }
                 if (!clear) continue;
-                uint32_t h = seed ^ (static_cast<uint32_t>(y * kWidth + x) * 2654435761u);
-                h = (h ^ (h >> 15)) * 2246822519u;
-                h ^= h >> 13;
-                if (h < lowest) {
-                    lowest = h;
-                    best = y * kWidth + x;
+                // Any fitting spot in the room, each as likely as the others.
+                if (rng.below(++fitting) == 0) {
                     pick = {static_cast<int16_t>(x), static_cast<int16_t>(y),
                             region == 0 ? VentKind::Spore : overhead ? VentKind::Shard : VentKind::Geyser};
                 }
             }
         }
         // Not every room, and fewer near the surface.
-        if (best >= 0 && (lowest >> 4) % 10u < 4u + 2u * region) vents_.push_back(pick);
+        if (fitting > 0 && rng.below(10) < 4 + 2 * region) vents_.push_back(pick);
     }
 }
 
@@ -448,7 +436,7 @@ void World::generate(uint32_t seed) {
     lanterns_.clear();
     cracks_.clear();
     seal_.clear();
-    ladders_.clear();
+    lastLadder_ = 0;
     for (uint8_t& l : links_) l = 0;
 
     int column = 1 + rng.below(kCols - 2);
@@ -458,11 +446,10 @@ void World::generate(uint32_t seed) {
         column = gates[region].chunk % kCols;
     }
     buildHeart(column);
-    for (int region = 0; region < kRegions; ++region) buildGate(region, gates[region]);
+    for (int region = 0; region < kRegions; ++region) buildGate(region, gates[region], rng);
 
     // The run starts at the first lantern.
     startX_ = lanterns_.front().x + 0.5f;
     startY_ = lanterns_.front().y + 1.0f;
-    shapeLadders(seed);
-    placeVents(seed);
+    placeVents(rng);
 }
