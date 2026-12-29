@@ -423,6 +423,22 @@ void drawFoe(Renderer& r, const Enemy& e, int region, float time) {
 
 // --- Attacks ---------------------------------------------------------------------
 
+namespace {
+
+// Chevrons pointing in from the side an attack is about to come from.
+void incoming(Renderer& r, Vec2 from, float dir, float warn, float time) {
+    r.glow(from, 130.0f, kThreat.alpha(0.25f + 0.3f * warn));
+    for (int i = 0; i < 3; ++i) {
+        const float wave = 0.5f + 0.5f * std::sin(time * 12.0f - i * 1.5f);
+        const float x = from.x + dir * (i * 34.0f);
+        const Color color = theme::kGold.alpha(0.3f + 0.7f * wave);
+        r.line({x - dir * 14.0f, from.y - 26.0f}, {x + dir * 12.0f, from.y}, 10.0f, color);
+        r.line({x + dir * 12.0f, from.y}, {x - dir * 14.0f, from.y + 26.0f}, 10.0f, color);
+    }
+}
+
+}  // namespace
+
 void drawHazard(Renderer& r, const Hazard& h, float time) {
     if (!h.alive) return;
     const Vec2 p = px(h.position);
@@ -452,6 +468,7 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
         case HazardKind::Vine: {
             const float dir = h.speed > 0 ? 1.0f : -1.0f;
             if (!active) {
+                incoming(r, p, dir, warn, time);
                 for (int i = 0; i < 14; ++i) {
                     r.rect({p.x + dir * i * 2.0f * T + (dir > 0 ? 0.0f : -40.0f), p.y - 3.0f, 40.0f, 6.0f},
                            kThreat.alpha(0.25f + 0.55f * blink));
@@ -480,6 +497,7 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
         case HazardKind::Wave: {
             if (!active) {
                 r.ellipse({p.x, p.y - 8.0f}, size, 10.0f, kThreat.alpha(blink));
+                if (h.warn > 0.3f) incoming(r, {p.x, p.y - 34.0f}, h.speed > 0 ? 1.0f : -1.0f, warn, time);
                 break;
             }
             const float dir = h.speed > 0 ? 1.0f : -1.0f;

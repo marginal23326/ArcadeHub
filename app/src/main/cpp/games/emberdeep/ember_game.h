@@ -172,7 +172,7 @@ struct Shade {
 
 class EmberGame {
 public:
-    static constexpr int kEnemies = 32;
+    static constexpr int kEnemies = 48;
     static constexpr int kProjectiles = 96;
     static constexpr int kHazards = 40;
     static constexpr int kPickups = 64;
@@ -271,6 +271,7 @@ private:
 
     void activateFoes();
     void resetFoes();
+    void reinforce(Spawn spawn, int chunk);
     void spawnFoe(const Spawn& spawn, int chunk, int index);
     void updateFoes(float dt);
     bool moveFoe(Enemy& e, float dt);  // true when it ran into a wall

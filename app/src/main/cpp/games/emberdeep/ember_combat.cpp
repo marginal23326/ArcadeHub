@@ -24,6 +24,12 @@ const FoeSpec kFoes[static_cast<int>(Foe::Count)] = {
 
 int floorInt(float v) { return static_cast<int>(std::floor(v)); }
 
+// Health by region: the hero grows quickly, so the depths must grow faster.
+constexpr float kToughness[World::kRegions + 1] = {1.0f, 2.4f, 4.5f, 4.5f};
+
+// Hearts a creature takes: two from anything in the forge, and from elites below the first region.
+int bite(int region, bool elite) { return region >= 2 || (elite && region == 1) ? 2 : 1; }
+
 bool stops(Tile t) {
     return t == Tile::Rock || t == Tile::Cracked || t == Tile::Door || t == Tile::Seal ||
            t == Tile::Veil;
@@ -65,7 +71,7 @@ void EmberGame::spawnFoe(const Spawn& spawn, int chunk, int index) {
         e.index = index;
         e.position = {spawn.x + 0.5f, spawn.y + 1.0f - e.halfH()};
         e.home = e.position;
-        e.hp = e.maxHp = spec.hp * (1.0f + 0.8f * region) * (e.elite ? 2.4f : 1.0f);
+        e.hp = e.maxHp = spec.hp * kToughness[region] * (e.elite ? 2.4f : 1.0f);
         e.facing = rng_.chance(0.5f) ? 1 : -1;
         e.timer = rng_.range(0.4f, 1.6f);
         return;
@@ -85,6 +91,10 @@ void EmberGame::activateFoes() {
             for (int i = 0; i < static_cast<int>(spawns.size()) && i < 8; ++i) {
                 if (!((killed_[c] >> i) & 1)) spawnFoe(spawns[i], c, i);
             }
+            // Below the first region every nest has one more, in slot 4.
+            if (!spawns.empty() && World::regionOfTile(spawns[0].y) > 0 && !((killed_[c] >> 4) & 1)) {
+                reinforce(spawns[0], c);
+            }
         } else if (active_[c] && (dx > 2 || dy > 2)) {
             active_[c] = false;
             for (Enemy& e : enemies_) {
@@ -92,6 +102,24 @@ void EmberGame::activateFoes() {
             }
         }
     }
+}
+
+// A second of the same kind, beside the first where there is room to stand.
+void EmberGame::reinforce(Spawn spawn, int chunk) {
+    const bool flies = spawn.foe == Foe::Flyer || spawn.foe == Foe::Wisp;
+    for (int step : {2, -2}) {
+        const int x = spawn.x + step;
+        const Tile under = world_.at(x, spawn.y + 1);
+        if (stops(world_.at(x, spawn.y)) || stops(world_.at(x, spawn.y - 1)) ||
+            stops(world_.at((spawn.x + x) / 2, spawn.y)) ||
+            (!flies && !(stops(under) || under == Tile::Platform))) {
+            continue;
+        }
+        spawn.x = static_cast<int16_t>(x);
+        break;
+    }
+    spawn.elite = false;
+    spawnFoe(spawn, chunk, 4);
 }
 
 bool EmberGame::shiftFoe(Enemy& e, float dx) {
@@ -150,7 +178,7 @@ void EmberGame::updateFoes(float dt) {
         const float pace = (e.slow > 0.0f ? 0.45f : 1.0f);
         const int region = World::regionOfTile(floorInt(e.position.y));
         const float speed =
-            kFoes[static_cast<int>(e.foe)].speed * (1.0f + 0.15f * region) * pace;
+            kFoes[static_cast<int>(e.foe)].speed * (1.0f + 0.2f * region) * pace;
         const float step = dt * pace;
         e.timer -= step;
 
@@ -213,8 +241,8 @@ void EmberGame::updateFoes(float dt) {
                     e.timer = 2.5f - 0.3f * region;
                     const Vec2 from = e.position + Vec2{e.facing * 0.3f, -0.3f};
                     if (length(to) < 12.0f && lineOfSight(from, target)) {
-                        shoot(Shot::Spit, from, normalize(target - from) * (7.0f + region), 0.0f, true,
-                              2.4f);
+                        shoot(Shot::Spit, from, normalize(target - from) * (7.0f + region),
+                              static_cast<float>(bite(region, e.elite)), true, 2.4f);
                         events_.sound(Sfx::EmberSpit, from);
                     } else {
                         e.timer = 0.5f;
@@ -281,7 +309,7 @@ void EmberGame::updateFoes(float dt) {
                 if (!e.dived) damageFoe(e, (14.0f + 4.0f * embers()) * might(), hero_.center());
                 e.dived = true;
             } else {
-                hurt(1, e.position);
+                hurt(bite(region, e.elite), e.position);
             }
         }
     }
@@ -464,7 +492,7 @@ void EmberGame::updateWeapons(float dt) {
     // Storm Spark: jumps from one foe to the next.
     if (const int lv = level(Perk::Chain); lv > 0 && weaponWait_[4] <= 0.0f) {
         const float damage = (9.0f + 3.0f * (lv - 1)) * power;
-        uint32_t struck = 0;
+        uint64_t struck = 0;
         bool struckBoss = false;
         Vec2 from = at;
         float range = 8.0f;
@@ -488,7 +516,7 @@ void EmberGame::updateWeapons(float dt) {
                 from = boss_.middle();
                 damageBoss(damage);
             } else if (pick >= 0) {
-                struck |= 1u << pick;
+                struck |= 1ull << pick;
                 const Vec2 to = enemies_[pick].position;
                 events_.add(Cue::Zap, from, 0.0f, to);
                 damageFoe(enemies_[pick], damage, from);
@@ -546,7 +574,7 @@ void EmberGame::updateProjectiles(float dt) {
             const Vec2 d = hero_.center() - p.position;
             if (std::fabs(d.x) < p.radius + 0.3f && std::fabs(d.y) < p.radius + 0.55f) {
                 if (hero_.dashTime <= 0.0f) {
-                    hurt(1, p.position);
+                    hurt(std::max(1, static_cast<int>(p.damage)), p.position);
                     hit = true;
                 }
             }
@@ -660,7 +688,8 @@ void EmberGame::updateHazards(float dt) {
                 hit = length(mid - h.position) < h.size + 0.3f;
                 break;
         }
-        if (hit) hurt(1, {h.position.x, mid.y});
+        const bool heavy = h.kind == HazardKind::Blast && boss_.active() && boss_.index >= 2;
+        if (hit) hurt(heavy ? 2 : 1, {h.position.x, mid.y});
     }
 }
 

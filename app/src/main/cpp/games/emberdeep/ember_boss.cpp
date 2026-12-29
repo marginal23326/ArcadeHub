@@ -8,7 +8,8 @@
 
 namespace {
 
-constexpr float kBossHp[World::kBosses] = {650.0f, 1300.0f, 2300.0f, 3400.0f};
+// The later ones are met by a far stronger hero, so they last much longer.
+constexpr float kBossHp[World::kBosses] = {650.0f, 2600.0f, 7000.0f, 12000.0f};
 constexpr float kBossRadius[World::kBosses] = {1.6f, 1.35f, 1.8f, 1.6f};
 
 // Boss states shared by all four.
@@ -198,7 +199,7 @@ void EmberGame::updateBoss(float dt) {
                               room.x + World::kArenaW - 1 - boss_.half().x);
 
     if (boss_.gap(hero_.center(), {0.15f, 0.45f}) <= 0.0f) {  // a little kind to the hero
-        hurt(1, boss_.position);
+        hurt(boss_.index >= 2 ? 2 : 1, boss_.position);  // the big two hit hard
     }
 }
 
@@ -231,7 +232,7 @@ void EmberGame::bossBramble(float dt) {
         auto root = [&](float way) {
             const float x = b.position.x + way * b.anchor.x * reach;
             if (x <= room.x + 1.5f || x >= room.x + World::kArenaW - 1.5f) return false;
-            Hazard* h = addHazard(HazardKind::Root, {x, floor}, 0.75f, 0.45f, 0.7f);
+            Hazard* h = addHazard(HazardKind::Root, {x, floor}, 0.98f, 0.45f, 0.7f);
             if (h) h->cry = Sfx::EmberRoot;
             return h != nullptr;
         };
@@ -240,7 +241,7 @@ void EmberGame::bossBramble(float dt) {
         if ((front || back) && b.step % 3 == 0) {
             events_.sound(Sfx::EmberRumble, {b.position.x, floor});
         }
-        b.timer = 0.14f;
+        b.timer = 0.2f;
         if (++b.step >= 11) {
             b.state = kRest;
             b.timer = rest;
@@ -261,13 +262,15 @@ void EmberGame::bossBramble(float dt) {
         const bool low = b.step % 2 == 0;
         const float from = rng_.chance(0.5f) ? 1.0f : -1.0f;
         const float x = from > 0 ? room.x + 2.0f : room.x + World::kArenaW - 2.0f;
-        Hazard* vine = addHazard(HazardKind::Vine, {x, floor - (low ? 0.6f : 2.4f)}, 0.8f,
-                                 28.0f / (12.0f + 2.0f * b.phase), 1.4f);
+        // A ledge is no hiding place: it comes for a hero perched on one.
+        const bool perched = hero_.grounded && hero_.position.y < floor - 2.0f;
+        const float y = perched ? hero_.center().y : floor - (low ? 0.6f : 2.4f);
+        Hazard* vine = addHazard(HazardKind::Vine, {x, y}, 1.05f, 28.0f / (12.0f + 2.0f * b.phase), 1.4f);
         if (vine) {
             vine->speed = from * (12.0f + 2.0f * b.phase);
             vine->cry = Sfx::EmberWhip;
         }
-        events_.sound(Sfx::EmberWhipWarn, {x, floor - (low ? 0.6f : 2.4f)});
+        events_.sound(Sfx::EmberWhipWarn, {x, y});
         b.timer = 1.5f;
         if (++b.step >= 2 + b.phase) {
             b.state = kRest;
@@ -420,7 +423,7 @@ void EmberGame::bossForge(float dt) {
     }
     auto finish = [&](float rest) {
         b.state = kRest;
-        b.timer = rest - 0.3f * b.phase;
+        b.timer = rest * 0.7f - 0.3f * b.phase;
     };
 
     if (b.pattern == 1) {  // leap and quake
@@ -506,7 +509,7 @@ void EmberGame::bossSnuffer(float dt) {
     }
     auto finish = [&](float rest) {
         b.state = kRest;
-        b.timer = rest - 0.3f * b.phase;
+        b.timer = rest * 0.75f - 0.3f * b.phase;
         b.anchor = {clampf(hero_.position.x + (rng_.chance(0.5f) ? 3.5f : -3.5f), room.x + 4.0f,
                            room.x + World::kArenaW - 4.0f),
                     floor - 2.4f};

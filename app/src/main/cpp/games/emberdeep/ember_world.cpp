@@ -58,10 +58,12 @@ void World::buildArena(int index, int columnLeft, int topRow) {
     room.x = columnLeft * kW;
     room.y = topRow * kH;
     fill(room.x + 1, room.y + 1, kArenaW - 2, kArenaH - 3, Tile::Air);
-    // Ledges to fight from.
-    fill(room.x + 4, room.y + 14, 6, 1, Tile::Platform);
-    fill(room.x + 22, room.y + 14, 6, 1, Tile::Platform);
-    fill(room.x + 12, room.y + 10, 8, 1, Tile::Platform);
+    // Ledges to fight from. The first guardian is met before the hero can jump
+    // twice, so hers sit three tiles up and there is none out of reach above.
+    const int ledge = room.y + (index == 0 ? 15 : 14);
+    fill(room.x + 4, ledge, 6, 1, Tile::Platform);
+    fill(room.x + 22, ledge, 6, 1, Tile::Platform);
+    if (index != 0) fill(room.x + 12, room.y + 10, 8, 1, Tile::Platform);
 }
 
 void World::addSpawns(int chunk, int region, Rng& rng) {
