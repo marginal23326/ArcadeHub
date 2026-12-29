@@ -107,7 +107,7 @@ void EmberGame::activateFoes() {
 // A second of the same kind, beside the first where there is room to stand.
 void EmberGame::reinforce(Spawn spawn, int chunk) {
     const bool flies = spawn.foe == Foe::Flyer || spawn.foe == Foe::Wisp;
-    for (int step : {2, -2}) {
+    for (int step : {2, -2, 1, -1}) {
         const int x = spawn.x + step;
         const Tile under = world_.at(x, spawn.y + 1);
         if (stops(world_.at(x, spawn.y)) || stops(world_.at(x, spawn.y - 1)) ||

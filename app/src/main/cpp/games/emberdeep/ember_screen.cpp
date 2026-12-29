@@ -30,7 +30,7 @@ struct Move {
 
 constexpr Move kMoves[] = {
     {kSlam, "Smash Down", "Jump, then press DOWN to break floors", "O v"},
-    {kDash, "Dash", "Press UP, or LEFT / RIGHT twice", "^ / > >"},
+    {kDash, "Dash", "Press LEFT or RIGHT twice", "> >"},
     {kWings, "Double Jump", "Press OK again in the air", "O O"},
     {kClaws, "Wall Climb", "Push into a wall and press OK", "> O"},
 };
