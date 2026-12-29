@@ -625,6 +625,55 @@ void EmberGame::updateProjectiles(float dt) {
 
 // --- Hazards ---------------------------------------------------------------------
 
+void EmberGame::resetVents() {
+    ventWait_.assign(world_.vents().size(), 0.0f);
+    // Geysers beat out of step with one another.
+    for (size_t i = 0; i < ventWait_.size(); ++i) {
+        if (world_.vents()[i].kind == VentKind::Geyser) ventWait_[i] = 0.55f * static_cast<float>(i % 7);
+    }
+}
+
+void EmberGame::updateVents(float dt) {
+    if (hush_ > 0.0f || boss_.active()) return;
+    const Vec2 feet = hero_.position;
+    for (size_t i = 0; i < ventWait_.size(); ++i) {
+        const Vent& v = world_.vents()[i];
+        const float x = v.x + 0.5f, floor = v.y + 1.0f;
+        const float dx = std::fabs(feet.x - x);
+        if (dx > 18.0f || std::fabs(feet.y - floor) > 12.0f) continue;
+        ventWait_[i] = std::max(0.0f, ventWait_[i] - dt);
+        if (ventWait_[i] > 0.0f) continue;
+        Hazard* h = nullptr;
+        switch (v.kind) {
+            case VentKind::Spore:
+                if (dx < 2.2f && std::fabs(feet.y - floor) < 1.5f) {
+                    h = addHazard(HazardKind::Spore, {x, v.y + 0.35f}, 0.85f, 0.4f, 1.15f);
+                    if (h) h->cry = Sfx::EmberSplat;
+                    ventWait_[i] = 3.6f;
+                }
+                break;
+            case VentKind::Shard:
+                if (dx < 1.3f && feet.y > v.y + 1.5f && feet.y < v.y + 8.0f) {
+                    constexpr float kFall = 16.0f;
+                    int drop = 1;
+                    while (drop < 8 && world_.at(v.x, v.y + drop) == Tile::Air) ++drop;
+                    h = addHazard(HazardKind::Shard, {x, v.y + 0.45f}, 0.6f, (drop - 0.45f) / kFall, 0.22f);
+                    if (h) {
+                        h->speed = kFall;
+                        h->cry = Sfx::EmberFrost;
+                    }
+                    ventWait_[i] = 6.0f;
+                }
+                break;
+            case VentKind::Geyser:
+                h = addHazard(HazardKind::Geyser, {x, floor}, 0.9f, 0.8f, 0.35f);
+                if (h && dx < 7.0f) h->cry = Sfx::EmberBombThrow;
+                ventWait_[i] = 3.8f;
+                break;
+        }
+    }
+}
+
 Hazard* EmberGame::addHazard(HazardKind kind, Vec2 at, float warn, float life, float size) {
     for (Hazard& h : hazards_) {
         if (h.alive) continue;
@@ -660,12 +709,14 @@ void EmberGame::updateHazards(float dt) {
         if (!before && h.kind == HazardKind::Blast) events_.add(Cue::Explode, h.position, h.size);
         if (!before && h.cry != Sfx::Count) events_.sound(h.cry, h.position);
         if (h.kind == HazardKind::Vine || h.kind == HazardKind::Wave) h.position.x += h.speed * dt;
+        if (h.kind == HazardKind::Shard) h.position.y += h.speed * dt;
 
         const Vec2 feet = hero_.position, mid = hero_.center();
         const float head = feet.y - Hero::kHeight;
         const float dx = std::fabs(feet.x - h.position.x);
         bool hit = false;
         switch (h.kind) {
+            case HazardKind::Geyser:
             case HazardKind::Root:
                 hit = dx < h.size + half && feet.y > h.position.y - 3.0f && head < h.position.y;
                 break;
@@ -684,6 +735,10 @@ void EmberGame::updateHazards(float dt) {
             case HazardKind::Pool:
                 hit = dx < h.size && feet.y > h.position.y - 0.35f && feet.y < h.position.y + 0.2f;
                 break;
+            case HazardKind::Shard:
+                hit = dx < h.size + half && feet.y > h.position.y - 0.3f && head < h.position.y + 0.5f;
+                break;
+            case HazardKind::Spore:
             case HazardKind::Blast:
                 hit = length(mid - h.position) < h.size + 0.3f;
                 break;

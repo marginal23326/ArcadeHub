@@ -66,7 +66,41 @@ bool Font::parse(const std::vector<uint8_t>& data) {
     if (!in.ok || static_cast<size_t>(in.end - in.cursor) != size) return false;
     pixels.assign(in.cursor, in.end);
     addSprites();
+
+    // Glyphs and shapes are white, so their luminance is their coverage and they
+    // tint exactly as an alpha-only texture would.
+    std::vector<uint8_t> paired(pixels.size() * 2);
+    for (size_t i = 0; i < pixels.size(); ++i) paired[i * 2] = paired[i * 2 + 1] = pixels[i];
+    pixels.swap(paired);
+    artX_ = artRow_ = 0;
+    artY_ = atlasHeight + 2;
     return true;
+}
+
+AtlasArt Font::addArt(int w, int h, const uint8_t* luminance, const uint8_t* coverage) {
+    constexpr int kGap = 3;  // keeps linear filtering from bleeding
+    if (artX_ + w > atlasWidth) {
+        artX_ = 0;
+        artY_ += artRow_ + kGap;
+        artRow_ = 0;
+    }
+    if (artY_ + h + kGap > atlasHeight) {
+        atlasHeight = artY_ + h + kGap;
+        pixels.resize(static_cast<size_t>(atlasWidth) * atlasHeight * 2, 0);
+    }
+    for (int y = 0; y < h; ++y) {
+        uint8_t* out = &pixels[(static_cast<size_t>(artY_ + y) * atlasWidth + artX_) * 2];
+        for (int x = 0; x < w; ++x) {
+            const int i = y * w + x;
+            out[x * 2] = static_cast<uint8_t>(luminance[i] * coverage[i] / 255);
+            out[x * 2 + 1] = coverage[i];
+        }
+    }
+    const AtlasArt art{static_cast<uint16_t>(artX_), static_cast<uint16_t>(artY_),
+                       static_cast<uint16_t>(w), static_cast<uint16_t>(h)};
+    artX_ += w + kGap;
+    artRow_ = std::max(artRow_, h);
+    return art;
 }
 
 void Font::addSprites() {

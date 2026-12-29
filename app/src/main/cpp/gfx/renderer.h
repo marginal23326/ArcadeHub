@@ -48,6 +48,14 @@ public:
 
     void rect(const Rect& r, Color color);  // crisp, not anti-aliased
     void verticalGradient(const Rect& r, Color top, Color bottom);
+    // Paints the whole framebuffer. Free when nothing has been drawn yet: it
+    // becomes a clear instead of a full screen of blended pixels.
+    void fillScreen(Color color);
+    // A crisp quad with a colour per corner, clockwise from the top left.
+    void shadedQuad(const Vec2 (&corners)[4], const Color (&colors)[4]);
+    // Atlas art stretched over four corners (clockwise from the art's top left),
+    // tinted from `top` to `bottom`. `glow` adds light instead of covering.
+    void art(const AtlasArt& a, const Vec2 (&corners)[4], Color top, Color bottom, bool glow = false);
     void roundRect(const Rect& r, float radius, Color color);
     void roundRectOutline(const Rect& r, float radius, float thickness, Color color);
     void circle(Vec2 center, float radius, Color color);
@@ -59,6 +67,8 @@ public:
     // Textured quads: far cheaper than circle() when there are many of them.
     void ellipse(Vec2 center, float radiusX, float radiusY, Color color, float angle = 0.0f);
     void glow(Vec2 center, float radius, Color color);  // soft, fades to nothing
+    // The same soft disc, added to what is behind it: light, not paint.
+    void light(Vec2 center, float radiusX, float radiusY, Color color);
     void polygon(const Vec2* points, int count, Color color);  // convex
     void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color);
 

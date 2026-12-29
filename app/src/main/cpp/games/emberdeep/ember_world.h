@@ -48,6 +48,18 @@ struct Lantern {
     int16_t x, y;
 };
 
+// Something in the scenery that bites. Purely local: none of them bars a way.
+enum class VentKind : uint8_t {
+    Spore,   // a pod on the floor that bursts when walked up to
+    Shard,   // a loose crystal overhead that drops
+    Geyser,  // a fissure that spouts fire on a steady beat
+};
+
+struct Vent {
+    int16_t x, y;  // the air tile it sits in: on the floor, or under the ceiling
+    VentKind kind;
+};
+
 // A cracked wall or floor, broken as a whole.
 struct Crack {
     std::vector<int> tiles;
@@ -97,6 +109,7 @@ public:
     const std::vector<Spawn>& spawns(int chunk) const { return spawns_[chunk]; }
     const std::vector<Chest>& chests() const { return chests_; }
     const std::vector<Lantern>& lanterns() const { return lanterns_; }
+    const std::vector<Vent>& vents() const { return vents_; }
     const BossRoom& boss(int i) const { return bosses_[i]; }
     const std::vector<Crack>& cracks() const { return cracks_; }
     const std::vector<int>& seal() const { return seal_; }
@@ -115,12 +128,19 @@ private:
     void buildArena(int index, int column, int row);
     void decorate(int chunk, Rng& rng);
     void addSpawns(int chunk, int region, Rng& rng);
+    // After everything else, and drawing nothing from the generator, so a saved
+    // seed still builds the same cave.
+    void placeVents(uint32_t seed);
+    // Gives every ladder its own shape, again without touching the generator.
+    void shapeLadders(uint32_t seed);
     void fill(int x, int y, int w, int h, Tile tile);
 
     std::vector<Tile> tiles_;
     std::vector<Spawn> spawns_[kChunks];
     std::vector<Chest> chests_;
     std::vector<Lantern> lanterns_;
+    std::vector<Vent> vents_;
+    std::vector<int> ladders_;  // the upper chunk of every shaft
     std::vector<Crack> cracks_;
     std::vector<int> seal_;
     BossRoom bosses_[kBosses];

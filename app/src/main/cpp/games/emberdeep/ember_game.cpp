@@ -101,6 +101,7 @@ void EmberGame::resetRun(uint32_t seed) {
     nearLantern_ = -1;
     resetFoes();
     resetBoss();
+    resetVents();
 }
 
 void EmberGame::newRun(uint32_t seed) { resetRun(seed); }
@@ -963,6 +964,7 @@ void EmberGame::update(float dt, int direction, bool downHeld) {
     updateBoss(dt);
     updateWeapons(dt);
     updateProjectiles(dt);
+    updateVents(dt);
     updateHazards(dt);
     updatePickups(dt);
 }

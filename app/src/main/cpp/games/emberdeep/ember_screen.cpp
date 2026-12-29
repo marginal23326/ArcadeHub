@@ -88,6 +88,7 @@ void clockText(char* out, size_t size, float seconds) {
 
 EmberScreen::EmberScreen(App& app)
     : GameScreen(app, "Emberdeep", theme::kEmberdeep), toastColor_(theme::kText) {
+    ember::setSceneryDetail(detail_);
     startDemo();
 }
 
@@ -537,7 +538,23 @@ void EmberScreen::demo(float dt) {
     react();
 }
 
+// Judged over four seconds, so a hitch or two never costs any beauty.
+void EmberScreen::watchFrameRate(float dt) {
+    timed_ += dt;
+    ++timedFrames_;
+    if (timed_ < 4.0f) return;
+    const bool slow = timedFrames_ / timed_ < 53.0f;
+    slowFrames_ = slow ? slowFrames_ + 1 : 0;
+    if (slowFrames_ >= 2 && detail_ > 0) {
+        ember::setSceneryDetail(--detail_);
+        slowFrames_ = 0;
+    }
+    timed_ = 0.0f;
+    timedFrames_ = 0;
+}
+
 void EmberScreen::tick(float dt) {
+    watchFrameRate(dt);
     time_ += dt;
     toastTime_ = std::max(0.0f, toastTime_ - dt);
     shake_ = std::max(0.0f, shake_ - dt);
@@ -603,7 +620,7 @@ void EmberScreen::drawHeroAndAllies(Renderer& r) {
     if (game_.dead()) return;
     const Vec2 feet = ember::px(hero.position);
     const Vec2 mid = ember::px(hero.center());
-    r.glow(mid, 330.0f, kFire.alpha(0.13f));
+    r.light(mid, 230.0f, 230.0f, kFire.alpha(0.11f));
 
     ember::HeroPose pose;
     pose.facing = hero.facing;
@@ -713,7 +730,7 @@ void EmberScreen::drawWorld(Renderer& r) {
     }
     r.push();
     r.translate(-camera.x * kTile, -camera.y * kTile);
-    ember::drawTiles(r, game_.world(), camera, time_, game_.embers());
+    ember::drawTiles(r, game_.world(), camera, game_.hero().position, time_, game_.embers());
     ember::drawFeatures(r, game_, camera, time_);
 
     auto visible = [&](Vec2 p, float margin) {
@@ -741,9 +758,11 @@ void EmberScreen::drawWorld(Renderer& r) {
         if (p.alive && visible(p.position, 2.0f)) ember::drawProjectile(r, p, time_);
     }
     drawHeroAndAllies(r);
+    ember::drawUndergrowth(r, game_.world(), camera, game_.hero().position, time_);
     drawEffects(r);
     particles_.draw(r);
     r.pop();
+    ember::drawForeground(r, camera, from, to, regionBlend_, time_);
 
     const Rect screen{-400.0f, -400.0f, Renderer::kWidth + 800.0f, Renderer::kHeight + 800.0f};
     if (game_.hushed() > 0.0f) r.rect(screen, rgb(0x3A6FB0).alpha(0.22f * saturate(game_.hushed() * 3.0f)));

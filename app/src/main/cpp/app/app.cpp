@@ -5,6 +5,7 @@
 #include "games/block_stack/block_stack_screen.h"
 #include "games/echo_runner/echo_runner_screen.h"
 #include "games/emberdeep/ember_screen.h"
+#include "games/emberdeep/ember_sprites.h"
 #include "games/hub/hub_screen.h"
 #include "games/jelly_jar/jelly_jar_screen.h"
 #include "games/orbit_hop/orbit_hop_screen.h"
@@ -53,6 +54,7 @@ bool App::init(AssetSource& assets, const std::string& savePath, const std::stri
                uint32_t seed) {
     rng_.reseed(seed);
     if (!renderer_.font().parse(assets.load("font.bin"))) return false;
+    ember::bakeSprites(renderer_.font());
     for (const SfxFile& sound : kSounds) mixer_.load(sound.id, assets.load(sound.path));
     for (const MusicFile& music : kMusic) mixer_.loadMusic(music.id, assets.load(music.path));
     save_.open(savePath, legacyPath);

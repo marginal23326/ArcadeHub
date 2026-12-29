@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include <cstdint>
 
 #include "audio/sound_list.h"
@@ -48,6 +50,9 @@ enum class HazardKind : uint8_t {
     Wave,   // runs along the floor
     Pool,   // burning ground
     Blast,  // a circle that goes off after its warning
+    Spore,  // a cloud from a pod in the moss
+    Shard,  // a crystal falling
+    Geyser, // a spout of fire from the forge floor
 };
 
 enum class Cue : uint8_t {
@@ -213,6 +218,8 @@ public:
     const Enemy* enemies() const { return enemies_; }
     const Projectile* projectiles() const { return projectiles_; }
     const Hazard* hazards() const { return hazards_; }
+    // Seconds until the vent can go off again; 0 while it is ready.
+    float ventWait(int i) const { return ventWait_[i]; }
     const Pickup* pickups() const { return pickups_; }
     const Boss& boss() const { return boss_; }
     const Shade& shade() const { return shade_; }
@@ -288,6 +295,8 @@ private:
     void explode(Vec2 at, float radius, float damage);
     Hazard* addHazard(HazardKind kind, Vec2 at, float warn, float life, float size);
     void updateHazards(float dt);
+    void resetVents();
+    void updateVents(float dt);
     void updatePickups(float dt);
     void drop(Vec2 at, int glim, bool heart);
     void gainCharge(float pips);
@@ -316,6 +325,7 @@ private:
     Enemy enemies_[kEnemies];
     Projectile projectiles_[kProjectiles];
     Hazard hazards_[kHazards];
+    std::vector<float> ventWait_;
     Pickup pickups_[kPickups];
     Boss boss_;
     Shade shade_;

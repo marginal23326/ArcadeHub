@@ -43,13 +43,10 @@ void World::connect(int a, int b, bool open) {
     }
     links_[a] |= kDown;
     links_[b] |= kUp;
-    const int by = originY(b);
+    ladders_.push_back(a);
     fill(x + 6, y + kFloor, 4, 3, Tile::Air);
-    // Ladder of platforms, every step two or three tiles.
+    // The lid of the shaft. The steps below it come from shapeLadders.
     fill(x + 6, y + kFloor, 4, 1, Tile::Platform);
-    fill(x + 6, by, 4, 1, Tile::Platform);
-    fill(x + 6, by + 2, 4, 1, Tile::Platform);
-    fill(x + 3, by + 5, 4, 1, Tile::Platform);
 }
 
 void World::buildArena(int index, int columnLeft, int topRow) {
@@ -365,6 +362,84 @@ void World::buildHeart(int exitColumn) {
     room.sealedX = 0;
 }
 
+// Three steps under each lid. The shaft is four tiles wide (columns 6 to 9) with
+// rock ceiling either side, so every step sits under the opening, hanging out by
+// one tile at most, and overlaps the next by at least two: a jump straight up
+// from the overlap always lands.
+void World::shapeLadders(uint32_t seed) {
+    struct Step { int8_t column, width; };
+    struct Shape { Step high; int8_t middleRow; Step middle, low; };
+    static constexpr Shape kShapes[] = {
+        {{6, 3}, 2, {7, 3}, {5, 4}},  // leaning left at the foot
+        {{7, 3}, 2, {6, 3}, {7, 4}},  // and its mirror
+        {{6, 4}, 3, {6, 3}, {7, 3}},  // tall middle step
+        {{6, 4}, 3, {7, 3}, {6, 3}},
+        {{7, 3}, 3, {6, 4}, {5, 5}},  // broad foot
+        {{6, 3}, 2, {6, 4}, {7, 4}},
+    };
+    constexpr uint32_t kCount = sizeof(kShapes) / sizeof(kShapes[0]);
+    uint32_t previous = kCount;
+    for (const int a : ladders_) {
+        uint32_t h = seed ^ (static_cast<uint32_t>(a + 1) * 2654435761u);
+        h = (h ^ (h >> 15)) * 2246822519u;
+        uint32_t pick = (h >> 16) % kCount;
+        if (pick == previous) pick = (pick + 1) % kCount;  // never two alike in a row
+        previous = pick;
+        const Shape& s = kShapes[pick];
+        const int x = originX(a), top = originY(a) + kH;
+        fill(x + s.high.column, top, s.high.width, 1, Tile::Platform);
+        fill(x + s.middle.column, top + s.middleRow, s.middle.width, 1, Tile::Platform);
+        fill(x + s.low.column, top + 5, s.low.width, 1, Tile::Platform);
+    }
+}
+
+void World::placeVents(uint32_t seed) {
+    vents_.clear();
+    const int home = chunkAt(startX_, startY_ - 0.5f);
+    for (int chunk = 0; chunk < kRegions * kRegionRows * kCols; ++chunk) {
+        if (!links_[chunk] || chunk == home) continue;
+        const int region = regionOfRow(row(chunk));
+        const bool overhead = region == 1;
+        int best = -1;
+        uint32_t lowest = ~0u;
+        Vent pick{};
+        for (int y = originY(chunk) + 1; y < originY(chunk) + kH; ++y) {
+            for (int x = originX(chunk) + 1; x < originX(chunk) + kW - 1; ++x) {
+                if (at(x, y) != Tile::Air) continue;
+                if (overhead) {  // under a ceiling, with a floor three to six tiles down
+                    if (at(x, y - 1) != Tile::Rock) continue;
+                    int fall = 1;
+                    while (fall < 8 && at(x, y + fall) == Tile::Air) ++fall;
+                    if (fall < 3 || fall > 6 || at(x, y + fall) != Tile::Rock) continue;
+                } else {  // on open floor, with room to jump over or away
+                    bool open = at(x, y - 1) == Tile::Air && at(x, y - 2) == Tile::Air;
+                    for (int i = -1; i <= 1; ++i) open &= at(x + i, y) == Tile::Air && at(x + i, y + 1) == Tile::Rock;
+                    if (!open) continue;
+                }
+                bool clear = true;
+                for (const Lantern& l : lanterns_) clear &= std::abs(l.x - x) > 5 || std::abs(l.y - y) > 3;
+                for (const Chest& c : chests_) clear &= std::abs(c.x - x) > 3 || std::abs(c.y - y) > 3;
+                for (int i = 0; i < kRegions; ++i) {
+                    const BossRoom& b = bosses_[i];
+                    clear &= x < b.x - 3 || x > b.x + kArenaW + 2 || y < b.y || y >= b.y + kArenaH;
+                }
+                if (!clear) continue;
+                uint32_t h = seed ^ (static_cast<uint32_t>(y * kWidth + x) * 2654435761u);
+                h = (h ^ (h >> 15)) * 2246822519u;
+                h ^= h >> 13;
+                if (h < lowest) {
+                    lowest = h;
+                    best = y * kWidth + x;
+                    pick = {static_cast<int16_t>(x), static_cast<int16_t>(y),
+                            region == 0 ? VentKind::Spore : overhead ? VentKind::Shard : VentKind::Geyser};
+                }
+            }
+        }
+        // Not every room, and fewer near the surface.
+        if (best >= 0 && (lowest >> 4) % 10u < 4u + 2u * region) vents_.push_back(pick);
+    }
+}
+
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     tiles_.assign(static_cast<size_t>(kWidth) * kHeight, Tile::Rock);
@@ -373,6 +448,7 @@ void World::generate(uint32_t seed) {
     lanterns_.clear();
     cracks_.clear();
     seal_.clear();
+    ladders_.clear();
     for (uint8_t& l : links_) l = 0;
 
     int column = 1 + rng.below(kCols - 2);
@@ -387,4 +463,6 @@ void World::generate(uint32_t seed) {
     // The run starts at the first lantern.
     startX_ = lanterns_.front().x + 0.5f;
     startY_ = lanterns_.front().y + 1.0f;
+    shapeLadders(seed);
+    placeVents(seed);
 }

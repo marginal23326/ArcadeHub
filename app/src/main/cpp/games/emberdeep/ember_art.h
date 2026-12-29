@@ -13,16 +13,29 @@ constexpr float kTile = 60.0f;
 struct Biome {
     const char* name;
     Color sky, haze, rock, shadow, edge, detail;
+    Color lit, deep;                  // rock at its face and far inside
+    Color leafDark, leaf, leafTip;    // whatever grows here
+    Color bloomA, bloomB, glow;       // flowers, crystals, fire
+    Color mist, beam;                 // the air
 };
 const Biome& biome(int region);
 
 inline Vec2 px(Vec2 tiles) { return tiles * kTile; }
 
-// Cave walls drifting slower than the foreground, in screen space.
+// Cave depths, mist and weather, drifting slower than the foreground, in screen
+// space. `from` and `to` must come from biome().
 void drawBackdrop(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, float blend,
                   float time);
-// Only the tiles inside the view. `camera` is the top left corner in tiles.
-void drawTiles(Renderer& r, const World& world, Vec2 camera, float time, int embers);
+// Only the tiles inside the view and what grows on them. `camera` is the top left
+// corner and `hero` the hero's feet, both in tiles.
+void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float time, int embers);
+// 2 draws everything; 1 and 0 shed the costliest layers on a struggling GPU.
+void setSceneryDetail(int level);
+// Low grass drawn over whoever walks through it.
+void drawUndergrowth(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float time);
+// Dark shapes near the lens and a vignette, in screen space.
+void drawForeground(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, float blend,
+                    float time);
 // Lanterns, chests and the shade.
 void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time);
 

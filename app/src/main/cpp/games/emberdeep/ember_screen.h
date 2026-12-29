@@ -51,6 +51,7 @@ private:
     void sound(Sfx id, float volume = 1.0f, float pitch = 1.0f, float gap = 0.05f);
     void heroSounds();
     void updateMusic(float level = 1.0f);
+    void watchFrameRate(float dt);
     void store();
     void follow(float dt, bool snap);
     Effect& effect(Cue cue, Vec2 at, float life);
@@ -73,6 +74,9 @@ private:
     float footing_ = 0.0f, lookDown_ = 0.0f;  // where the hero last stood; extra view below
     Vec2 trail_[5];
     float trailAlpha_ = 0.0f;
+    // Scenery steps down, and stays down, if frames keep being missed.
+    int detail_ = 2, slowFrames_ = 0, timedFrames_ = 0;
+    float timed_ = 0.0f;
     float time_ = 0.0f, shake_ = 0.0f, flash_ = 0.0f, run_ = 0.0f, squash_ = 0.0f;
     float heard_[static_cast<int>(Sfx::Count)] = {};  // when each sound last played
     int stride_ = 0;       // footfalls of the current walk

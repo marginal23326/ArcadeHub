@@ -26,7 +26,9 @@ set(ARCADEHUB_CORE_SOURCES
     games/emberdeep/ember_boss_art.cpp
     games/emberdeep/ember_combat.cpp
     games/emberdeep/ember_game.cpp
+    games/emberdeep/ember_scenery.cpp
     games/emberdeep/ember_screen.cpp
+    games/emberdeep/ember_sprites.cpp
     games/emberdeep/ember_world.cpp
     games/orbit_hop/orbit_hop_game.cpp
     games/orbit_hop/orbit_hop_screen.cpp

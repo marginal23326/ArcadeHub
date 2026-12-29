@@ -28,7 +28,7 @@ uniform sampler2D uTexture;
 varying vec2 vUv;
 varying lowp vec4 vColor;
 void main() {
-    gl_FragColor = vColor * texture2D(uTexture, vUv).a;
+    gl_FragColor = vColor * texture2D(uTexture, vUv);
 }
 )";
 
@@ -70,8 +70,10 @@ bool Renderer::createGl() {
     glGenTextures(1, &texture_);
     glBindTexture(GL_TEXTURE_2D, texture_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, font_.atlasWidth, font_.atlasHeight, 0, GL_ALPHA,
-                 GL_UNSIGNED_BYTE, font_.pixels.data());
+    // Luminance and alpha sample as (l, l, l, a): shaded art and glyphs share one
+    // texture, one shader and one draw call.
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, font_.atlasWidth, font_.atlasHeight, 0,
+                 GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, font_.pixels.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -213,6 +215,52 @@ void Renderer::verticalGradient(const Rect& r, Color top, Color bottom) {
     const int i2 = emit(b, bottom);
     const int i3 = emit({a.x, b.y}, bottom);
     quadIndices(i0, i1, i2, i3);
+}
+
+void Renderer::fillScreen(Color color) {
+    color = color.alpha(state_.opacity);
+    if (vertices_.empty() && indices_.empty() && color.a == 255) {
+        glClearColor(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        return;
+    }
+    rect({-400.0f, -400.0f, kWidth + 800.0f, kHeight + 800.0f}, color);
+}
+
+void Renderer::shadedQuad(const Vec2 (&corners)[4], const Color (&colors)[4]) {
+    reserve(4);
+    const int base = static_cast<int>(vertices_.size());
+    for (int i = 0; i < 4; ++i) emit(toDevice(corners[i]), colors[i].alpha(state_.opacity));
+    quadIndices(base, base + 1, base + 2, base + 3);
+}
+
+void Renderer::art(const AtlasArt& a, const Vec2 (&corners)[4], Color top, Color bottom, bool glow) {
+    top = top.alpha(state_.opacity);
+    bottom = bottom.alpha(state_.opacity);
+    if ((top.a == 0 && bottom.a == 0) || a.w == 0) return;
+    Vec2 p[4];
+    for (int i = 0; i < 4; ++i) p[i] = toDevice(corners[i]);
+    // Wholly off screen: nothing to hand the GPU.
+    if (std::max({p[0].x, p[1].x, p[2].x, p[3].x}) < 0.0f ||
+        std::min({p[0].x, p[1].x, p[2].x, p[3].x}) > framebufferWidth_ ||
+        std::max({p[0].y, p[1].y, p[2].y, p[3].y}) < 0.0f ||
+        std::min({p[0].y, p[1].y, p[2].y, p[3].y}) > framebufferHeight_) {
+        return;
+    }
+    reserve(4);
+    const float du = 65535.0f / font_.atlasWidth;
+    const float dv = 65535.0f / font_.atlasHeight;
+    const uint16_t u[2] = {static_cast<uint16_t>(a.x * du + 0.5f), static_cast<uint16_t>((a.x + a.w) * du + 0.5f)};
+    const uint16_t v[2] = {static_cast<uint16_t>(a.y * dv + 0.5f), static_cast<uint16_t>((a.y + a.h) * dv + 0.5f)};
+    const int base = static_cast<int>(vertices_.size());
+    for (int i = 0; i < 4; ++i) {
+        const Color c = i < 2 ? top : bottom;
+        // Premultiplied blending: colour with no alpha is added light.
+        vertices_.push_back({p[i].x, p[i].y, u[i == 1 || i == 2], v[i >= 2],
+                             static_cast<uint8_t>(c.r * c.a / 255), static_cast<uint8_t>(c.g * c.a / 255),
+                             static_cast<uint8_t>(c.b * c.a / 255), glow ? uint8_t{0} : c.a});
+    }
+    quadIndices(base, base + 1, base + 2, base + 3);
 }
 
 // Convex fill with a one pixel fringe centred on the true edge.
@@ -414,6 +462,22 @@ void Renderer::ellipse(Vec2 center, float radiusX, float radiusY, Color color, f
 
 void Renderer::glow(Vec2 center, float radius, Color color) {
     sprite(font_.glow, center, radius, radius, 0.0f, color);
+}
+
+void Renderer::light(Vec2 center, float radiusX, float radiusY, Color color) {
+    color = color.alpha(state_.opacity);
+    if (color.a == 0) return;
+    const AtlasSprite& s = font_.glow;
+    const float grow = static_cast<float>(s.cell) / s.extent;
+    const float x = radiusX * grow, y = radiusY * grow;
+    const AtlasArt cell{s.x, s.y, s.cell, s.cell};
+    const Vec2 corners[4] = {{center.x - x, center.y - y}, {center.x + x, center.y - y},
+                             {center.x + x, center.y + y}, {center.x - x, center.y + y}};
+    // art() applies the opacity again, so hand it the colour without.
+    const float opacity = state_.opacity;
+    state_.opacity = 1.0f;
+    art(cell, corners, color, color, true);
+    state_.opacity = opacity;
 }
 
 void Renderer::polygon(const Vec2* points, int count, Color color) {

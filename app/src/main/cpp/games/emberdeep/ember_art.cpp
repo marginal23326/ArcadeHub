@@ -18,21 +18,19 @@ constexpr Color kThreat = rgb(0xFF5C74);
 constexpr Color kWhite = rgb(0xFFFFFF);
 
 const Biome kBiomes[World::kRegions + 1] = {
-    {"Mosswood Hollows", rgb(0x0E1A17), rgb(0x14251F), rgb(0x26382E), rgb(0x1C2B23), rgb(0x6FBF73),
-     rgb(0x9FDC8A)},
-    {"Crystal Veins", rgb(0x0D1022), rgb(0x161B36), rgb(0x272D55), rgb(0x1D2243), rgb(0x7F8CFF),
-     rgb(0x86E6FF)},
-    {"Ember Forge", rgb(0x170E0F), rgb(0x251516), rgb(0x3A2524), rgb(0x2B1A1A), rgb(0xE8753B),
-     rgb(0xFFC15A)},
-    {"The Cold Heart", rgb(0x0B0712), rgb(0x160E22), rgb(0x2A1B3D), rgb(0x1F132E), rgb(0xB45CE0),
-     rgb(0xF0A6FF)},
+    {"Mosswood Hollows", rgb(0x153A34), rgb(0x22544A), rgb(0x13271E), rgb(0x081410), rgb(0x78C24C),
+     rgb(0xB5EE7A), rgb(0x2B4A2E), rgb(0x050C0A), rgb(0x1C4527), rgb(0x3D8A3C), rgb(0xA6E05C),
+     rgb(0xF3ECFF), rgb(0xFF93C0), rgb(0x7DF5C8), rgb(0x2F6A55), rgb(0xC8FFB0)},
+    {"Crystal Veins", rgb(0x131C42), rgb(0x263670), rgb(0x191F47), rgb(0x0C1028), rgb(0x7F9BFF),
+     rgb(0x86E6FF), rgb(0x333E7C), rgb(0x060817), rgb(0x222C62), rgb(0x4A66C4), rgb(0xA8E6FF),
+     rgb(0x86E6FF), rgb(0xD59CFF), rgb(0x6FD8FF), rgb(0x2C3F80), rgb(0x9FC8FF)},
+    {"Ember Forge", rgb(0x2A1211), rgb(0x55231A), rgb(0x22110E), rgb(0x140807), rgb(0xD0622C),
+     rgb(0xFFC15A), rgb(0x4A2A20), rgb(0x0B0403), rgb(0x2E1611), rgb(0x6E3424), rgb(0xFF9A3C),
+     rgb(0xFFD36B), rgb(0xFF6A2A), rgb(0xFF7A30), rgb(0x7A2C14), rgb(0xFF9A50)},
+    {"The Cold Heart", rgb(0x180A28), rgb(0x34174E), rgb(0x1B0F2E), rgb(0x0F081C), rgb(0xA653D6),
+     rgb(0xF0A6FF), rgb(0x3A2158), rgb(0x07030E), rgb(0x2C1140), rgb(0x672886), rgb(0xD77BFF),
+     rgb(0xF0A6FF), rgb(0xFF5C9A), rgb(0xC86BFF), rgb(0x3E1858), rgb(0xD890FF)},
 };
-
-uint32_t hash(int x, int y) {
-    uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return h ^ (h >> 16);
-}
 
 void triangle(Renderer& r, Vec2 a, Vec2 b, Vec2 c, Color color) {
     const Vec2 points[3] = {a, b, c};
@@ -49,165 +47,6 @@ void eyes(Renderer& r, Vec2 at, float gap, float size, float look, Color color) 
 const Biome& biome(int region) { return kBiomes[std::max(0, std::min(region, World::kRegions))]; }
 
 // --- Scenery -------------------------------------------------------------------
-
-void drawBackdrop(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, float blend,
-                  float time) {
-    r.rect({-400.0f, -400.0f, Renderer::kWidth + 800.0f, Renderer::kHeight + 800.0f},
-           mix(from.sky, to.sky, blend));
-    const Color haze = mix(from.haze, to.haze, blend);
-    // Rock columns far behind, repeating with the camera at a third of its speed.
-    constexpr float kSpan = 420.0f;
-    const float shift = camera.x * T * 0.35f;
-    const float drop = camera.y * T * 0.2f;
-    const int first = static_cast<int>(std::floor(shift / kSpan));
-    for (int i = first; i < first + 6; ++i) {
-        const uint32_t h = hash(i, 7);
-        const float x = i * kSpan - shift + static_cast<float>(h % 160);
-        const float w = 70.0f + static_cast<float>((h >> 8) % 90);
-        // Lengths swell and shrink as the view sinks; a wave, so none ever snaps.
-        const float y = 350.0f + 350.0f * std::sin((static_cast<float>((h >> 4) % 700) - drop) * (kTau / 1400.0f));
-        triangle(r, {x - w, -20.0f}, {x + w, -20.0f}, {x, y * 0.55f + 60.0f}, haze);
-        triangle(r, {x + kSpan * 0.5f - w, 1100.0f}, {x + kSpan * 0.5f + w, 1100.0f},
-                 {x + kSpan * 0.5f, 1060.0f - (700.0f - y) * 0.6f}, haze);
-    }
-    // Drifting motes.
-    const Color mote = mix(from.detail, to.detail, blend).alpha(0.35f);
-    for (int i = 0; i < 18; ++i) {
-        const uint32_t h = hash(i, 91);
-        float x = static_cast<float>(h % 1920) - camera.x * T * 0.55f + std::sin(time * 0.6f + i) * 30.0f;
-        float y = static_cast<float>((h >> 11) % 1080) - camera.y * T * 0.55f - time * (8.0f + i % 5 * 4.0f);
-        x = x - std::floor(x / 1920.0f) * 1920.0f;
-        y = y - std::floor(y / 1080.0f) * 1080.0f;
-        const float size = 2.5f + static_cast<float>(h % 3);
-        r.ellipse({x, y}, size, size, mote);
-    }
-}
-
-void drawTiles(Renderer& r, const World& world, Vec2 camera, float time, int embers) {
-    const int x0 = static_cast<int>(std::floor(camera.x)) - 1;
-    const int y0 = static_cast<int>(std::floor(camera.y)) - 1;
-    const int x1 = x0 + static_cast<int>(Renderer::kWidth / T) + 3;
-    const int y1 = y0 + static_cast<int>(Renderer::kHeight / T) + 3;
-
-    // Walks each row once, handing back runs of tiles that pass `test`.
-    auto runs = [&](auto&& test, auto&& draw) {
-        int start = x0;
-        bool open = false;
-        for (int x = x0; x <= x1 + 1; ++x) {
-            const bool on = x <= x1 && test(x);
-            if (on && !open) {
-                start = x;
-                open = true;
-            } else if (!on && open) {
-                draw(start * T, (x - start) * T);
-                open = false;
-            }
-        }
-    };
-    auto rock = [&](int x, int y) { return world.at(x, y) == Tile::Rock; };
-
-    for (int y = y0; y <= y1; ++y) {
-        const Biome& b = biome(World::regionOfTile(std::max(0, y)));
-        const float top = y * T;
-        runs([&](int x) { return rock(x, y); },
-             [&](float x, float w) { r.rect({x, top, w, T}, b.rock); });
-        // Lit edges where rock meets open air.
-        runs([&](int x) { return rock(x, y) && !rock(x, y - 1); },
-             [&](float x, float w) { r.rect({x, top, w, 9.0f}, b.edge); });
-        runs([&](int x) { return rock(x, y) && !rock(x, y + 1); },
-             [&](float x, float w) { r.rect({x, top + T - 8.0f, w, 8.0f}, b.shadow); });
-
-        for (int x = x0; x <= x1; ++x) {
-            const Tile tile = world.at(x, y);
-            const float left = x * T;
-            const uint32_t h = hash(x, y);
-            switch (tile) {
-                case Tile::Rock: {
-                    if (!rock(x - 1, y)) r.rect({left, top, 6.0f, T}, b.edge.alpha(0.5f));
-                    if (!rock(x + 1, y)) r.rect({left + T - 6.0f, top, 6.0f, T}, b.edge.alpha(0.5f));
-                    if (h % 5 == 0) {
-                        r.rect({left + 8.0f + h % 28, top + 16.0f + (h >> 6) % 28, 18.0f, 9.0f}, b.shadow);
-                    }
-                    if (!rock(x, y - 1) && h % 3 == 0) {  // tufts, shards or cinders
-                        const float gx = left + 10.0f + (h >> 3) % 36;
-                        const float tall = 10.0f + (h >> 9) % 14;
-                        triangle(r, {gx - 6.0f, top + 2.0f}, {gx + 6.0f, top + 2.0f},
-                                 {gx + static_cast<float>((h >> 5) % 9) - 4.0f, top - tall},
-                                 b.detail.alpha(0.75f));
-                    }
-                    break;
-                }
-                case Tile::Cracked: {
-                    r.rect({left + 1.0f, top + 1.0f, T - 2.0f, T - 2.0f}, mix(b.rock, b.detail, 0.2f));
-                    const Color crack = kInk.alpha(0.8f);
-                    const Vec2 mid{left + 22.0f + h % 16, top + 22.0f + (h >> 4) % 16};
-                    r.line(mid, {left + 4.0f, top + 6.0f + (h >> 8) % 20}, 4.0f, crack);
-                    r.line(mid, {left + T - 6.0f, top + 10.0f + (h >> 12) % 30}, 4.0f, crack);
-                    r.line(mid, {left + 14.0f + (h >> 16) % 30, top + T - 4.0f}, 4.0f, crack);
-                    break;
-                }
-                case Tile::Spikes: {
-                    for (int i = 0; i < 3; ++i) {
-                        const float sx = left + i * 20.0f;
-                        triangle(r, {sx + 1.0f, top + T}, {sx + 19.0f, top + T},
-                                 {sx + 10.0f, top + 26.0f + (i == 1 ? -6.0f : 0.0f)}, rgb(0xD9DCE8));
-                    }
-                    break;
-                }
-                case Tile::Veil: {
-                    const float pulse = 0.5f + 0.5f * std::sin(time * 3.0f + y * 0.9f);
-                    r.rect({left + 8.0f, top, T - 16.0f, T}, rgb(0x9B7CFF).alpha(0.18f + 0.12f * pulse));
-                    for (int i = 0; i < 2; ++i) {
-                        const float phase = time * 4.0f + y * 1.7f + i * 2.4f;
-                        const float cx = left + 30.0f;
-                        r.line({cx + std::sin(phase) * 16.0f, top},
-                               {cx + std::sin(phase + 1.7f) * 16.0f, top + T}, 5.0f,
-                               rgb(0xCBB8FF).alpha(0.75f));
-                    }
-                    break;
-                }
-                case Tile::Door: {
-                    r.rect({left, top, T, T}, kInk);
-                    for (int i = 0; i < 3; ++i) {
-                        r.rect({left + 8.0f + i * 18.0f, top, 9.0f, T}, rgb(0x8C7A5A));
-                    }
-                    r.rect({left, top + 26.0f, T, 8.0f}, rgb(0xC2A86F));
-                    break;
-                }
-                case Tile::Seal: {
-                    r.rect({left, top, T, T}, rgb(0x2A1B3D));
-                    r.rect({left + 4.0f, top + 4.0f, T - 8.0f, 8.0f}, rgb(0xB45CE0));
-                    break;
-                }
-                default: break;
-            }
-        }
-
-        // Ledges, one rounded plank per run.
-        runs([&](int x) { return world.at(x, y) == Tile::Platform; },
-             [&](float x, float w) {
-                 r.roundRect({x + 1.0f, top, w - 2.0f, 16.0f}, 8.0f, mix(b.rock, b.edge, 0.55f));
-                 r.rect({x + 6.0f, top + 1.0f, w - 12.0f, 5.0f}, b.edge);
-                 for (float peg = x + 14.0f; peg < x + w - 10.0f; peg += 56.0f) {
-                     triangle(r, {peg, top + 15.0f}, {peg + 16.0f, top + 15.0f}, {peg + 8.0f, top + 32.0f},
-                              b.shadow);
-                 }
-             });
-        // Three sockets on the seal, lit by the embers held.
-        for (int x = x0; x <= x1; ++x) {
-            if (world.at(x, y) == Tile::Seal && world.at(x - 1, y) != Tile::Seal) {
-                for (int i = 0; i < World::kRegions; ++i) {
-                    const Vec2 at{x * T + 60.0f + i * 60.0f, y * T + 34.0f};
-                    r.ellipse(at, 14.0f, 14.0f, kInk);
-                    if (i < embers) {
-                        r.glow(at, 40.0f, kFire.alpha(0.7f));
-                        r.ellipse(at, 9.0f, 9.0f, kFireHot);
-                    }
-                }
-            }
-        }
-    }
-}
 
 void drawFlame(Renderer& r, Vec2 base, float size, float time, Color outer, Color inner) {
     const float sway = std::sin(time * 9.0f + base.x * 0.05f) * size * 0.16f;
@@ -234,6 +73,44 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
     const float x0 = camera.x - 4.0f, y0 = camera.y - 4.0f;
     const float x1 = camera.x + Renderer::kWidth / T + 4.0f, y1 = camera.y + Renderer::kHeight / T + 4.0f;
     auto visible = [&](float x, float y) { return x > x0 && x < x1 && y > y0 && y < y1; };
+
+    for (int i = 0; i < static_cast<int>(world.vents().size()); ++i) {
+        const Vent& v = world.vents()[i];
+        if (!visible(v.x, v.y)) continue;
+        const float x = (v.x + 0.5f) * T, floor = (v.y + 1.0f) * T;
+        const bool ready = game.ventWait(i) <= 0.0f;
+        switch (v.kind) {
+            case VentKind::Spore: {
+                const float swell = ready ? 1.0f + 0.07f * std::sin(time * 3.0f + i) : 0.62f;
+                r.light({x, floor - 20.0f}, 52.0f, 40.0f, rgb(0xD8FF5A).alpha(ready ? 0.3f : 0.08f));
+                r.ellipse({x - 17.0f, floor - 9.0f}, 13.0f, 11.0f, rgb(0x5E7D2A));
+                r.ellipse({x + 17.0f, floor - 8.0f}, 11.0f, 9.0f, rgb(0x5E7D2A));
+                r.ellipse({x, floor - 20.0f * swell}, 21.0f * swell, 22.0f * swell, rgb(0xC9D94A));
+                r.ellipse({x - 7.0f, floor - 27.0f * swell}, 5.0f, 5.0f, rgb(0xFF5C74));
+                r.ellipse({x + 8.0f, floor - 20.0f * swell}, 4.0f, 4.0f, rgb(0xFF5C74));
+                r.ellipse({x - 2.0f, floor - 11.0f * swell}, 3.0f, 3.0f, rgb(0xFF5C74));
+                break;
+            }
+            case VentKind::Shard: {
+                if (!ready) break;  // fallen; it grows back
+                const float top = v.y * T;
+                // While it trembles, the hazard draws it instead.
+                r.light({x, top + 26.0f}, 36.0f, 36.0f, rgb(0xC8D4FF).alpha(0.3f + 0.15f * std::sin(time * 4.0f + i)));
+                r.quad({x - 12.0f, top}, {x + 12.0f, top}, {x + 4.0f, top + 35.0f}, {x, top + 57.0f}, rgb(0xF2F6FF));
+                r.quad({x - 12.0f, top}, {x, top - 4.0f}, {x, top + 57.0f}, {x - 4.0f, top + 35.0f}, rgb(0x8FA8FF));
+                break;
+            }
+            case VentKind::Geyser: {
+                const float ember = 0.5f + 0.5f * std::sin(time * 4.0f + i);
+                r.light({x, floor - 6.0f}, 48.0f, 22.0f, kFire.alpha(0.35f + 0.2f * ember));
+                r.ellipse({x, floor - 2.0f}, 27.0f, 8.0f, rgb(0x1A0C08));
+                r.ellipse({x, floor - 3.0f}, 17.0f, 4.0f, mix(kFire, kFireHot, ember));
+                triangle(r, {x - 34.0f, floor}, {x - 24.0f, floor - 13.0f}, {x - 14.0f, floor}, rgb(0x4A2A20));
+                triangle(r, {x + 14.0f, floor}, {x + 25.0f, floor - 11.0f}, {x + 34.0f, floor}, rgb(0x4A2A20));
+                break;
+            }
+        }
+    }
 
     for (int i = 0; i < static_cast<int>(world.lanterns().size()); ++i) {
         const Lantern& l = world.lanterns()[i];
@@ -330,7 +207,7 @@ void drawFoe(Renderer& r, const Enemy& e, int region, float time) {
     const Vec2 c = px(e.position);
     const float w = e.halfW() * T, h = e.halfH() * T;
     const int f = e.facing;
-    static const Color kSkins[4] = {rgb(0x8FBF5A), rgb(0x8C7BE8), rgb(0xD9604C), rgb(0xA04FC4)};
+    static const Color kSkins[4] = {rgb(0xD9A441), rgb(0x8C7BE8), rgb(0xD9604C), rgb(0xA04FC4)};
     Color skin = kSkins[std::max(0, std::min(region, 3))];
     if (e.slow > 0.0f) skin = mix(skin, rgb(0x9FE3FF), 0.55f);
     if (e.flash > 0.0f) skin = mix(skin, kWhite, 0.8f);
@@ -449,6 +326,47 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
     const float ending = saturate((h.warn + h.life - h.age) * 6.0f);
 
     switch (h.kind) {
+        case HazardKind::Spore:
+            if (!active) {  // the pod's reach, marked before it bursts
+                r.ring(p, size * (0.55f + 0.45f * warn), 4.0f, kThreat.alpha(0.25f + 0.5f * blink * warn));
+            } else {
+                const float t = saturate((h.age - h.warn) / h.life);
+                r.light(p, size * 1.5f, size * 1.5f, rgb(0xB8F060).alpha(0.6f * (1.0f - t)));
+                for (int i = 0; i < 11; ++i) {
+                    const Vec2 at = p + fromAngle(i * 2.4f) * (size * (0.25f + 0.75f * easeOutCubic(t)) * (0.6f + 0.1f * (i % 5)));
+                    const float blob = (22.0f - (i % 3) * 5.0f) * (1.0f - t * 0.5f);
+                    r.ellipse(at, blob, blob, rgb(i % 2 ? 0xC6E85A : 0x8BBF3C).alpha(0.85f * (1.0f - t * t)));
+                }
+            }
+            break;
+        case HazardKind::Geyser:
+            if (!active) {
+                r.light({p.x, p.y - 8.0f}, 46.0f, 20.0f + 60.0f * warn, kFire.alpha(0.3f + 0.4f * blink * warn));
+                for (int i = 0; i < 4; ++i) {
+                    const float t = std::fmod(time * 2.2f + i * 0.25f, 1.0f);
+                    r.ellipse({p.x + (i - 1.5f) * 11.0f, p.y - t * 60.0f * warn}, 4.0f, 4.0f, kFireHot.alpha(warn * (1.0f - t)));
+                }
+            } else {
+                const float tall = 3.0f * T * saturate((h.age - h.warn) * 9.0f) * ending;
+                r.light({p.x, p.y - tall * 0.5f}, 70.0f, tall * 0.62f + 20.0f, kFire.alpha(0.65f * ending));
+                const float wag = std::sin(time * 31.0f);
+                drawFlame(r, {p.x, p.y}, 52.0f * ending, time * 2.0f, kFire, kFireHot);
+                const Vec2 outer[3] = {{p.x - 24.0f, p.y - 16.0f}, {p.x + wag * 9.0f, p.y - tall}, {p.x + 24.0f, p.y - 16.0f}};
+                r.polygon(outer, 3, kFire.alpha(0.92f));
+                const Vec2 inner[3] = {{p.x - 11.0f, p.y - 14.0f}, {p.x - wag * 6.0f, p.y - tall * 0.75f}, {p.x + 11.0f, p.y - 14.0f}};
+                r.polygon(inner, 3, kFireHot);
+            }
+            break;
+        case HazardKind::Shard: {
+            const float wobble = active ? 0.0f : std::sin(time * 55.0f) * 4.0f * warn;
+            if (!active) r.light({p.x, p.y + 6.0f}, 34.0f, 34.0f, kThreat.alpha(0.5f * blink));
+            const Vec2 c{p.x + wobble, p.y};
+            r.quad({c.x - 12.0f, c.y - 24.0f}, {c.x + 12.0f, c.y - 24.0f}, {c.x + 4.0f, c.y + 8.0f}, {c.x, c.y + 30.0f},
+                   rgb(0xF2F6FF));
+            r.quad({c.x - 12.0f, c.y - 24.0f}, {c.x, c.y - 30.0f}, {c.x, c.y + 30.0f}, {c.x - 4.0f, c.y + 8.0f},
+                   rgb(0x8FA8FF));
+            break;
+        }
         case HazardKind::Root:
             if (!active) {
                 r.rect({p.x - size, p.y - 7.0f, size * 2.0f, 7.0f}, kThreat.alpha(0.4f + 0.6f * blink * warn));
