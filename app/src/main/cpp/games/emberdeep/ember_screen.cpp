@@ -52,7 +52,6 @@ void clockText(char* out, size_t size, float seconds) {
 
 EmberScreen::EmberScreen(App& app)
     : GameScreen(app, "Emberdeep", theme::kEmberdeep), toastColor_(theme::kText) {
-    ember::setSceneryDetail(detail_);
     startDemo();
 }
 
@@ -502,23 +501,7 @@ void EmberScreen::demo(float dt) {
     react();
 }
 
-// Judged over four seconds, so a hitch or two never costs any beauty.
-void EmberScreen::watchFrameRate(float dt) {
-    timed_ += dt;
-    ++timedFrames_;
-    if (timed_ < 4.0f) return;
-    const bool slow = timedFrames_ / timed_ < 53.0f;
-    slowFrames_ = slow ? slowFrames_ + 1 : 0;
-    if (slowFrames_ >= 2 && detail_ > 0) {
-        ember::setSceneryDetail(--detail_);
-        slowFrames_ = 0;
-    }
-    timed_ = 0.0f;
-    timedFrames_ = 0;
-}
-
 void EmberScreen::tick(float dt) {
-    watchFrameRate(dt);
     time_ += dt;
     toastTime_ = std::max(0.0f, toastTime_ - dt);
     shake_ = std::max(0.0f, shake_ - dt);

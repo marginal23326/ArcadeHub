@@ -29,8 +29,6 @@ void drawBackdrop(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, 
 // Only the tiles inside the view and what grows on them. `camera` is the top left
 // corner and `hero` the hero's feet, both in tiles.
 void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float time, int embers);
-// 2 draws everything; 1 and 0 shed the costliest layers on a struggling GPU.
-void setSceneryDetail(int level);
 // Low grass drawn over whoever walks through it.
 void drawUndergrowth(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float time);
 // Dark shapes near the lens and a vignette, in screen space.

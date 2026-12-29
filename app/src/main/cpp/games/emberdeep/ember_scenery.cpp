@@ -21,9 +21,6 @@ constexpr Color kWhite = rgb(0xFFFFFF);
 
 enum Region { kMoss, kCrystal, kForge, kHeart };
 
-// 2 is everything. Lowered when the TV cannot hold its frame rate.
-int gDetail = 2;
-
 uint32_t hash(int x, int y, int salt = 0) {
     uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u +
                  static_cast<uint32_t>(salt) * 2246822519u;
@@ -577,8 +574,6 @@ void rockTrim(Renderer& r, const Cell& c, bool up, bool down, bool leftOpen, boo
 
 }  // namespace
 
-void setSceneryDetail(int level) { gDetail = level; }
-
 // --- Tiles ---------------------------------------------------------------------
 
 void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float time, int embers) {
@@ -621,7 +616,7 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
 
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
-            if (gDetail > 0 && world.at(x, y) == Tile::Air) backWall(r, world, cellAt(x, y), wind);
+            if (world.at(x, y) == Tile::Air) backWall(r, world, cellAt(x, y), wind);
         }
     }
 
@@ -735,12 +730,6 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
                     turn(r, Sprite::Cracks, {left + T * 0.5f, top + T * 0.5f}, 74.0f, 74.0f, unit(h, 8) * 6.0f,
                          kInk.alpha(0.9f), kInk.alpha(0.9f));
                     solid(r, {left, top}, {left + T, top}, {left + T, top + 4.0f}, {left, top + 4.0f}, b.edge);
-                    if (world.at(x, y - 1) != Tile::Cracked) {  // smash down here
-                        const Color arrow = rgb(0xFFFFFF).alpha(0.75f);
-                        const float mx = left + T * 0.5f;
-                        r.line({mx - 12.0f, top + 20.0f}, {mx, top + 34.0f}, 7.0f, arrow);
-                        r.line({mx + 12.0f, top + 20.0f}, {mx, top + 34.0f}, 7.0f, arrow);
-                    }
                     break;
                 }
                 case Tile::Veil: {
@@ -854,7 +843,7 @@ void scenery(Renderer& r, int region, Vec2 camera, Color sky, float k, float tim
     const Vec2 mid{camera.x * T * 0.34f, camera.y * T * 0.28f};
     switch (region) {
         case kMoss:
-            if (gDetail > 1) grid({camera.x * T * 0.22f, camera.y * T * 0.18f}, 760.0f, 820.0f, 31, [&](Vec2 p, uint32_t h) {
+            grid({camera.x * T * 0.22f, camera.y * T * 0.18f}, 760.0f, 820.0f, 31, [&](Vec2 p, uint32_t h) {
                 turn(r, Sprite::Clump, p, 360.0f, 170.0f + unit(h, 19) * 90.0f, (unit(h, 7) - 0.5f) * 0.5f,
                      toward(b.haze, 0.7f), toward(b.leafDark, 0.5f));
             });
@@ -966,7 +955,7 @@ void weather(Renderer& r, int region, Vec2 camera, float k, float time) {
     };
     switch (region) {
         case kMoss:
-            for (int i = 0; i < 17 * gDetail; ++i) {  // pollen
+            for (int i = 0; i < 34; ++i) {  // pollen
                 const uint32_t h = hash(i, 91);
                 Vec2 p = place(h, 0.5f, 14.0f, -9.0f - (i % 5) * 3.0f);
                 p.x += std::sin(time * 0.8f + i) * 24.0f;
@@ -992,7 +981,7 @@ void weather(Renderer& r, int region, Vec2 camera, float k, float time) {
             }
             break;
         case kCrystal: {
-            for (int i = 0; i < 20 + 25 * gDetail; ++i) {  // the rain that seeps this far down
+            for (int i = 0; i < 70; ++i) {  // the rain that seeps this far down
                 const uint32_t h = hash(i, 94);
                 const float depth = i % 3 == 0 ? 0.9f : 0.5f;
                 const Vec2 p = place(h, depth, -90.0f * depth, 1100.0f * depth);
@@ -1007,7 +996,7 @@ void weather(Renderer& r, int region, Vec2 camera, float k, float time) {
             break;
         }
         case kForge:
-            for (int i = 0; i < 16 + 15 * gDetail; ++i) {  // sparks going up
+            for (int i = 0; i < 46; ++i) {  // sparks going up
                 const uint32_t h = hash(i, 96);
                 Vec2 p = place(h, 0.6f, 12.0f, -50.0f - (i % 7) * 18.0f);
                 p.x += std::sin(time * 2.0f + i) * 18.0f;
@@ -1018,7 +1007,7 @@ void weather(Renderer& r, int region, Vec2 camera, float k, float time) {
             }
             break;
         default:
-            for (int i = 0; i < 20 + 20 * gDetail; ++i) {  // cold ash
+            for (int i = 0; i < 60; ++i) {  // cold ash
                 const uint32_t h = hash(i, 97);
                 Vec2 p = place(h, 0.55f, -10.0f, 34.0f + (i % 5) * 12.0f);
                 p.x += std::sin(time * 0.9f + i) * 30.0f;
@@ -1042,11 +1031,11 @@ void drawBackdrop(Renderer& r, Vec2 camera, const Biome& from, const Biome& to, 
 
     // Mist pooling low down.
     const Color mist = mix(from.mist, to.mist, blend);
-    if (gDetail > 0) fadeDown(r, -40.0f, 780.0f, W + 80.0f, 310.0f, mist.alpha(0.0f), mist);
+    fadeDown(r, -40.0f, 780.0f, W + 80.0f, 310.0f, mist.alpha(0.0f), mist);
 
     scenery(r, region, camera, sky, k, time);
 
-    if (gDetail > 1 && (region == kMoss || region == kCrystal)) {  // light leaking from above
+    if (region == kMoss || region == kCrystal) {  // light leaking from above
         const float shift = camera.x * T * 0.25f;
         const Color beam = biome(region).beam;
         for (int i = 0; i < 2; ++i) {
@@ -1074,7 +1063,7 @@ void drawForeground(Renderer& r, Vec2 camera, const Biome& from, const Biome& to
     // The depth showing along the bottom of the screen.
     const int under = World::regionOfTile(std::max(0, static_cast<int>(camera.y + H / T - 0.5f)));
     const int first = static_cast<int>(std::floor(shift / kSpan)) - 1;
-    for (int i = first; gDetail > 1 && i * kSpan - shift < W + 300.0f; ++i) {
+    for (int i = first; i * kSpan - shift < W + 300.0f; ++i) {
         const uint32_t h = hash(i, 17);
         const float x = i * kSpan - shift + unit(h, 3) * 240.0f;
         const float sway = std::sin(time * 0.9f + i) * 10.0f;

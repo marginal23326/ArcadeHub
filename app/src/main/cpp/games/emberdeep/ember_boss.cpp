@@ -9,7 +9,7 @@
 namespace {
 
 // The later ones are met by a far stronger hero, so they last much longer.
-constexpr float kBossHp[World::kBosses] = {650.0f, 2600.0f, 7000.0f, 12000.0f};
+constexpr float kBossHp[World::kBosses] = {1000.0f, 2600.0f, 7000.0f, 12000.0f};
 constexpr float kBossRadius[World::kBosses] = {1.6f, 1.35f, 1.8f, 1.6f};
 
 // Boss states shared by all four.
