@@ -735,6 +735,12 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
                     turn(r, Sprite::Cracks, {left + T * 0.5f, top + T * 0.5f}, 74.0f, 74.0f, unit(h, 8) * 6.0f,
                          kInk.alpha(0.9f), kInk.alpha(0.9f));
                     solid(r, {left, top}, {left + T, top}, {left + T, top + 4.0f}, {left, top + 4.0f}, b.edge);
+                    if (world.at(x, y - 1) != Tile::Cracked) {  // smash down here
+                        const Color arrow = rgb(0xFFFFFF).alpha(0.75f);
+                        const float mx = left + T * 0.5f;
+                        r.line({mx - 12.0f, top + 20.0f}, {mx, top + 34.0f}, 7.0f, arrow);
+                        r.line({mx + 12.0f, top + 20.0f}, {mx, top + 34.0f}, 7.0f, arrow);
+                    }
                     break;
                 }
                 case Tile::Veil: {
@@ -746,6 +752,15 @@ void drawTiles(Renderer& r, const World& world, Vec2 camera, Vec2 hero, float ti
                         const float cx = left + 30.0f;
                         r.line({cx + std::sin(phase) * 16.0f, top}, {cx + std::sin(phase + 1.7f) * 16.0f, top + T}, 5.0f,
                                rgb(0xCBB8FF).alpha(0.75f));
+                    }
+                    if (y % 2 == 0) {  // dash this way, away from where the hero stands
+                        const float way = hero.x < x + 0.5f ? 1.0f : -1.0f;
+                        const Color arrow = rgb(0xFFFFFF).alpha(0.8f);
+                        for (float shift : {-11.0f, 7.0f}) {
+                            const float mx = left + T * 0.5f + way * shift;
+                            r.line({mx, top + 18.0f}, {mx + way * 10.0f, top + 30.0f}, 6.0f, arrow);
+                            r.line({mx + way * 10.0f, top + 30.0f}, {mx, top + 42.0f}, 6.0f, arrow);
+                        }
                     }
                     break;
                 }

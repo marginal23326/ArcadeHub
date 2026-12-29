@@ -5,9 +5,11 @@
 #include <cstdio>
 
 #include "games/emberdeep/ember_art.h"
+#include "games/emberdeep/ember_icons.h"
 
 namespace {
 
+using ember::artColor;
 using ember::kTile;
 
 constexpr float kViewW = Renderer::kWidth / kTile;
@@ -19,63 +21,25 @@ constexpr Color kFireHot = rgb(0xFFD36B);
 constexpr Color kFrost = rgb(0x9FE3FF);
 constexpr Color kThreat = rgb(0xFF5C74);
 
-struct Named {
+struct Move {
+    Ability ability;
     const char* name;
     const char* how;
+    const char* keys;  // see drawKeys
 };
 
-Named abilityText(int bit) {
-    switch (bit) {
-        case kSlam: return {"Stone Slam", "Press DOWN in mid air to smash cracked rock"};
-        case kDash: return {"Cinder Dash", "Double-tap LEFT or RIGHT to dash through veils"};
-        case kWings: return {"Wax Wings", "Press OK again in mid air to jump twice"};
-        case kClaws: return {"Wick Claws", "Push into a wall and press OK to climb"};
-        default: return {"Wax Vigor", "One more heart, for good"};
-    }
-}
+constexpr Move kMoves[] = {
+    {kSlam, "Smash Down", "Jump, then press DOWN to break floors", "O v"},
+    {kDash, "Dash", "Press UP, or LEFT / RIGHT twice", "^ / > >"},
+    {kWings, "Double Jump", "Press OK again in the air", "O O"},
+    {kClaws, "Wall Climb", "Push into a wall and press OK", "> O"},
+};
 
-Color artColor(Art art) {
-    switch (art) {
-        case Art::Mend: return kThreat;
-        case Art::Flare: return kFire;
-        case Art::Ward: return theme::kGold;
-        case Art::Hush: return kFrost;
-        case Art::Lance: return kFireHot;
-        default: return kGlim;
+const Move& moveFor(int bit) {
+    for (const Move& move : kMoves) {
+        if (move.ability == bit) return move;
     }
-}
-
-void artIcon(Renderer& r, Art art, Vec2 c, float size, float time) {
-    const float s = size * 0.5f;
-    const Color color = artColor(art);
-    switch (art) {
-        case Art::Mend: ember::drawPerkIcon(r, Perk::Mend, c, size, time); break;
-        case Art::Flare:
-            for (int i = 0; i < 8; ++i) {
-                const Vec2 d = fromAngle(i * kTau / 8);
-                r.line(c + d * (s * 0.5f), c + d * (s * 0.95f), s * 0.16f, color);
-            }
-            r.ellipse(c, s * 0.36f, s * 0.36f, kFireHot);
-            break;
-        case Art::Ward:
-            r.ring(c, s * 0.75f, s * 0.18f, color);
-            r.ellipse(c, s * 0.3f, s * 0.3f, color);
-            break;
-        case Art::Hush:  // an hourglass
-            r.quad({c.x - s * 0.55f, c.y - s * 0.75f}, {c.x + s * 0.55f, c.y - s * 0.75f}, {c.x + s * 0.08f, c.y}, {c.x - s * 0.08f, c.y}, color);
-            r.quad({c.x - s * 0.08f, c.y}, {c.x + s * 0.08f, c.y}, {c.x + s * 0.55f, c.y + s * 0.75f}, {c.x - s * 0.55f, c.y + s * 0.75f}, color);
-            break;
-        case Art::Lance:
-            r.line({c.x - s * 0.9f, c.y}, {c.x + s * 0.9f, c.y}, s * 0.34f, color);
-            r.line({c.x - s * 0.9f, c.y}, {c.x + s * 0.9f, c.y}, s * 0.12f, theme::kText);
-            r.ellipse({c.x - s * 0.7f, c.y}, s * 0.3f, s * 0.5f, color);
-            break;
-        default:  // home: a little house
-            r.quad({c.x, c.y - s * 0.8f}, {c.x + s * 0.8f, c.y - s * 0.05f}, {c.x - s * 0.8f, c.y - s * 0.05f}, {c.x, c.y - s * 0.8f}, color);
-            r.rect({c.x - s * 0.5f, c.y - s * 0.05f, s, s * 0.7f}, color);
-            r.rect({c.x - s * 0.14f, c.y + s * 0.25f, s * 0.28f, s * 0.4f}, theme::kBackground);
-            break;
-    }
+    return kMoves[0];
 }
 
 void clockText(char* out, size_t size, float seconds) {
@@ -335,7 +299,7 @@ void EmberScreen::react() {
             case Cue::Recover:
                 sound(Sfx::EmberRecover);
                 particles_.burst(rng, at, kGlim, 20, 360.0f);
-                say("Glim recovered", kGlim);
+                say("Gems back!", kGlim);
                 dirty_ = true;
                 break;
             case Cue::Death:
@@ -406,19 +370,19 @@ void EmberScreen::react() {
                 particles_.burst(rng, at, kFireHot, 60, 900.0f);
                 shake_ = 0.8f;
                 char text[64];
-                std::snprintf(text, sizeof(text), "%s has fallen", EmberGame::bossName(index));
+                std::snprintf(text, sizeof(text), "%s is beaten!", EmberGame::bossName(index));
                 say(text, kFireHot);
                 break;
             }
             case Cue::SealOpen:
                 sound(Sfx::EmberSeal);
-                say("The seal breaks. Press DOWN to descend", kFire);
+                say("The last door is open! Press DOWN", kFire);
                 shake_ = 0.5f;
                 dirty_ = true;
                 break;
             case Cue::Sealed:
                 sound(Sfx::EmberSealed);
-                say("Sealed. It needs three embers", theme::kTextDim);
+                say("Locked. Beat 3 bosses first", theme::kTextDim);
                 break;
             case Cue::Ward: sound(Sfx::EmberWard); break;
             case Cue::WardBreak:
@@ -443,7 +407,7 @@ void EmberScreen::react() {
                 sound(Sfx::EmberDenied, 1.0f, 1.0f, 0.2f);
                 {
                     const Art art = static_cast<Art>(static_cast<int>(ev.value));
-                    if (game_.charge() < artInfo(art).cost) say("Not enough focus", theme::kTextDim);
+                    if (game_.charge() < artInfo(art).cost) say("Not enough energy", theme::kTextDim);
                 }
                 break;
             case Cue::Victory:
@@ -644,7 +608,7 @@ void EmberScreen::drawHeroAndAllies(Renderer& r) {
         for (float side : {-1.0f, 1.0f}) {
             const Vec2 pts[3] = {{mid.x + side * 14.0f, mid.y}, {mid.x + side * 56.0f, mid.y - 20.0f + flap},
                                  {mid.x + side * 20.0f, mid.y + 20.0f}};
-            r.polygon(pts, 3, kFireHot.alpha(0.7f));
+            r.polygon(pts, 3, theme::kText.alpha(0.8f));
         }
     }
     ember::drawHero(r, feet, pose, time_);
@@ -687,7 +651,7 @@ void EmberScreen::drawEffects(Renderer& r) {
                 for (int i = 1; i <= 4; ++i) {
                     const float jag = i == 4 ? 0.0f : ((i % 2) * 2 - 1) * 18.0f;
                     const Vec2 next = e.at + d * (i / 4.0f) + side * jag;
-                    r.line(from, next, 6.0f, rgb(0xC9B6FF).alpha(left));
+                    r.line(from, next, 6.0f, rgb(0xFFE45C).alpha(left));
                     from = next;
                 }
                 break;
@@ -804,16 +768,29 @@ void EmberScreen::drawMap(Renderer& r, Vec2 origin, Vec2 cell, int firstRow, int
         const int c = World::chunkAt(l.x, l.y);
         if (!inRows(c) || !game_.seen(c)) continue;
         const Vec2 p = corner(c) + Vec2{cell.x * 0.28f, cell.y * 0.5f};
-        r.ellipse(p, dot, dot * 1.2f, game_.lanternLit(i) ? kFire : theme::kTextFaint);
+        if (!full) {
+            r.ellipse(p, dot, dot * 1.2f, game_.lanternLit(i) ? kFire : theme::kTextFaint);
+            continue;
+        }
+        r.push();
+        r.fade(game_.lanternLit(i) ? 1.0f : 0.45f);
+        ember::drawLanternIcon(r, p, 34.0f, time_);
+        r.pop();
     }
     for (int i = 0; i < static_cast<int>(world.chests().size()); ++i) {
         const Chest& chest = world.chests()[i];
         const int c = World::chunkAt(chest.x, chest.y);
         if (!inRows(c) || !game_.seen(c) || game_.chestOpen(i)) continue;
-        const bool power = chest.loot != Loot::Perk && chest.loot != Loot::Vigor;
         const Vec2 p = corner(c) + Vec2{cell.x * 0.72f, cell.y * 0.5f};
-        const Color color = power ? kGlim : theme::kGold;
-        r.quad({p.x, p.y - dot * 1.3f}, {p.x + dot, p.y}, {p.x, p.y + dot * 1.3f}, {p.x - dot, p.y}, color);
+        if (chest.loot == Loot::Vigor) {
+            ember::drawHeart(r, p, dot * (full ? 3.4f : 2.8f), kThreat);
+        } else if (chest.loot == Loot::Perk) {
+            ember::drawChestIcon(r, p, dot * (full ? 3.4f : 2.8f));
+        } else if (full) {
+            ember::drawLootIcon(r, chest.loot, p, 40.0f, time_);
+        } else {
+            r.quad({p.x, p.y - dot * 1.4f}, {p.x + dot, p.y}, {p.x, p.y + dot * 1.4f}, {p.x - dot, p.y}, kGlim);
+        }
     }
     // The guardians' halls, drawn once the region has been entered.
     for (int i = 0; i < World::kBosses; ++i) {
@@ -836,7 +813,7 @@ void EmberScreen::drawMap(Renderer& r, Vec2 origin, Vec2 cell, int firstRow, int
         if (game_.bossDown(i)) {
             r.ellipse(m, s * 0.6f, s * 0.6f, theme::kTextFaint);
         } else {
-            ember::drawFlame(r, {m.x, m.y + s * 0.8f}, s * 1.5f, time_, kThreat, kFireHot);
+            ember::drawGuardianIcon(r, m, s * 2.0f, time_);
         }
     }
     if (game_.shade().glim > 0) {
@@ -874,12 +851,12 @@ void EmberScreen::drawHotbar(Renderer& r) {
                            ready ? artColor(art) : theme::kStroke);
         r.push();
         r.fade(ready ? 1.0f : 0.38f);
-        artIcon(r, art, {slot.cx(), slot.cy() - 4.0f}, 46.0f, time_);
+        ember::drawArtIcon(r, art, {slot.cx(), slot.cy() - 5.0f}, 56.0f, time_);
         r.pop();
         const int cost = artInfo(art).cost;
         for (int p = 0; p < cost; ++p) {
-            r.ellipse({slot.cx() + (p - (cost - 1) * 0.5f) * 14.0f, slot.bottom() - 13.0f}, 4.5f, 4.5f,
-                      ready ? artColor(art) : theme::kTextFaint);
+            r.roundRect({slot.cx() + (p - cost * 0.5f) * 22.0f + 2.0f, slot.bottom() - 15.0f, 18.0f, 8.0f}, 4.0f,
+                        ready ? kFire : theme::kTextFaint);
         }
         char key[2] = {static_cast<char>('1' + i), '\0'};
         r.ellipse({slot.x + 12.0f, slot.y + 4.0f}, 18.0f, 18.0f, theme::kSurfaceHigh);
@@ -907,13 +884,13 @@ void EmberScreen::drawHud(Renderer& r) {
                         fill >= 1.0f ? kFire : kFire.alpha(0.55f));
         }
     }
-    r.quad({52.0f, 154.0f}, {64.0f, 170.0f}, {52.0f, 186.0f}, {40.0f, 170.0f}, kGlim);
+    ember::drawGem(r, {52.0f, 170.0f}, 34.0f);
     std::snprintf(text, sizeof(text), "%d", game_.glim());
     r.text(TextStyle::Label, text, 78.0f, 170.0f, theme::kText);
     for (int i = 0; i < World::kRegions; ++i) {
         const Vec2 at{226.0f + i * 34.0f, 170.0f};
-        r.ellipse(at, 13.0f, 13.0f, theme::kBackground.alpha(0.8f));
-        if (i < game_.embers()) r.ellipse(at, 9.0f, 9.0f, kFire);
+        r.ellipse(at, 15.0f, 15.0f, theme::kBackground.alpha(0.8f));
+        if (i < game_.embers()) ember::drawFlame(r, {at.x, at.y + 10.0f}, 18.0f, time_ + i, kFire, kFireHot);
         else r.ring(at, 10.0f, 3.0f, theme::kStroke);
     }
 
@@ -951,8 +928,11 @@ void EmberScreen::drawHud(Renderer& r) {
     constexpr float kHintX = 1320.0f, kHintY = 1016.0f;
     if (!banner_.open && !game_.choosing() && !boss.active() && !game_.dead()) {
         if (game_.atLantern()) {
-            std::snprintf(text, sizeof(text), "Rest and kindle (%d glim)", game_.kindleCost());
-            ui::hints(r, kHintX, kHintY, {{"v", game_.glim() >= game_.kindleCost() ? text : "Rest"}}, theme::kText);
+            std::snprintf(text, sizeof(text), "Upgrade (%d gems)", game_.kindleCost());
+            if (game_.glim() < game_.kindleCost()) {
+                std::snprintf(text, sizeof(text), "Rest (upgrade: %d gems)", game_.kindleCost());
+            }
+            ui::hints(r, kHintX, kHintY, {{"v", text}}, theme::kText);
         } else if (game_.time() < 25.0f) {
             ui::hints(r, kHintX, kHintY, {{"<>", "Walk"}, {"OK", "Jump"}, {"v", "Drop"}, {"BACK", "Map"}}, theme::kText);
         }
@@ -960,9 +940,9 @@ void EmberScreen::drawHud(Renderer& r) {
 
     if (game_.dead()) {
         r.rect({-400.0f, -400.0f, Renderer::kWidth + 800.0f, Renderer::kHeight + 800.0f}, theme::kBackground.alpha(0.6f));
-        r.text(TextStyle::Title, "Snuffed out", 960.0f, 480.0f, kThreat, Align::Center);
+        r.text(TextStyle::Title, "Your flame went out", 960.0f, 480.0f, kThreat, Align::Center);
         if (game_.shade().glim > 0) {
-            std::snprintf(text, sizeof(text), "Your %d glim waits where you fell", game_.shade().glim);
+            std::snprintf(text, sizeof(text), "Your %d gems wait where you fell", game_.shade().glim);
             r.text(TextStyle::Body, text, 960.0f, 570.0f, kGlim, Align::Center);
         }
     }
@@ -971,33 +951,42 @@ void EmberScreen::drawHud(Renderer& r) {
 }
 
 void EmberScreen::drawBanner(Renderer& r) {
-    const Rect card = drawModal(r, 900.0f, 480.0f);
+    const Rect card = drawModal(r, 900.0f, 580.0f);
     const float cx = card.cx();
-    const Vec2 icon{cx, card.y + 150.0f};
-    Named what;
-    r.glow(icon, 150.0f, kGlim.alpha(0.35f));
+    const Vec2 icon{cx, card.y + 156.0f};
+    const char* name;
+    const char* how;
+    const char* keys = nullptr;
+    char number[2] = {};
+    r.glow(icon, 170.0f, kGlim.alpha(0.35f));
+    r.ellipse(icon, 104.0f, 104.0f, theme::kBackground);
     if (banner_.art >= 0) {
         const Art art = static_cast<Art>(banner_.art);
-        what = {artInfo(art).name, artInfo(art).text};
-        artIcon(r, art, icon, 110.0f, time_);
+        name = artInfo(art).name;
+        how = artInfo(art).text;
+        number[0] = static_cast<char>('1' + banner_.art);
+        keys = number;
+        ember::drawArtIcon(r, art, icon, 150.0f, time_);
+    } else if (banner_.ability == 0) {
+        name = perkInfo(Perk::Heart).name;
+        how = perkInfo(Perk::Heart).text;
+        ember::drawPerkIcon(r, Perk::Heart, icon, 150.0f, time_);
     } else {
-        what = abilityText(banner_.ability);
-        if (banner_.ability == 0) ember::drawPerkIcon(r, Perk::Heart, icon, 120.0f, time_);
-        else ember::drawFlame(r, {icon.x, icon.y + 46.0f}, 84.0f, time_, kGlim, theme::kText);
+        const Move& move = moveFor(banner_.ability);
+        name = move.name;
+        how = move.how;
+        keys = move.keys;
+        ember::drawAbilityIcon(r, move.ability, icon, 150.0f, time_);
     }
-    r.text(TextStyle::Title, what.name, cx, card.y + 270.0f, theme::kText, Align::Center);
-    r.text(TextStyle::Body, what.how, cx, card.y + 344.0f, theme::kTextDim, Align::Center);
-    char text[64];
-    if (banner_.art >= 0) {
-        std::snprintf(text, sizeof(text), "Press %d to cast", banner_.art + 1);
-        r.text(TextStyle::Label, text, cx, card.y + 394.0f, kGlim, Align::Center);
-    }
-    if (banner_.age > 0.7f) ui::hints(r, cx, card.bottom() - 36.0f, {{"OK", "Continue"}});
+    r.text(TextStyle::Title, name, cx, card.y + 306.0f, theme::kText, Align::Center);
+    r.text(TextStyle::Body, how, cx, card.y + 372.0f, theme::kTextDim, Align::Center);
+    if (keys) ember::drawKeys(r, {cx, card.y + 446.0f}, keys, 64.0f);
+    if (banner_.age > 0.7f) ui::hints(r, cx, card.bottom() - 40.0f, {{"OK", "Continue"}});
 }
 
 void EmberScreen::drawChoices(Renderer& r) {
     r.rect({-400.0f, -400.0f, Renderer::kWidth + 800.0f, Renderer::kHeight + 800.0f}, theme::kBackground.alpha(0.72f));
-    r.text(TextStyle::Title, "Kindle your flame", 960.0f, 210.0f, theme::kText, Align::Center);
+    r.text(TextStyle::Title, "Pick one upgrade", 960.0f, 210.0f, theme::kText, Align::Center);
     const int count = game_.choiceCount();
     constexpr float width = 440.0f, height = 500.0f, gap = 40.0f;
     float x = 960.0f - (count * width + (count - 1) * gap) * 0.5f;
@@ -1010,14 +999,24 @@ void EmberScreen::drawChoices(Renderer& r) {
         ui::panel(r, card, focused ? theme::kSurfaceHigh : theme::kSurface);
         if (focused) r.roundRectOutline(card.inset(2.0f), theme::kRadius - 2.0f, 5.0f, accent_);
         const Vec2 icon{card.cx(), card.y + 140.0f};
-        r.ellipse(icon, 84.0f, 84.0f, theme::kBackground);
-        ember::drawPerkIcon(r, perk, icon, 108.0f, time_);
-        r.text(TextStyle::Label, info.name, card.cx(), card.y + 278.0f, theme::kText, Align::Center);
+        r.ellipse(icon, 102.0f, 102.0f, theme::kBackground);
+        ember::drawPerkIcon(r, perk, icon, 144.0f, time_);
+        r.text(TextStyle::Label, info.name, card.cx(), card.y + 280.0f, theme::kText, Align::Center);
+        // A dot for each level: the ones you have, and the one this adds, blinking.
         const int level = game_.level(perk);
-        if (perk == Perk::Mend) std::snprintf(text, sizeof(text), "ONE OFF");
-        else if (level == 0) std::snprintf(text, sizeof(text), "NEW");
-        else std::snprintf(text, sizeof(text), "LEVEL %d", level + 1);
-        r.text(TextStyle::Caption, text, card.cx(), card.y + 330.0f, level == 0 ? theme::kGold : accent_, Align::Center);
+        if (perk != Perk::Mend) {
+            for (int n = 0; n < info.max; ++n) {
+                const Vec2 at{card.cx() + (n - (info.max - 1) * 0.5f) * 34.0f, card.y + 334.0f};
+                if (n < level) r.ellipse(at, 11.0f, 11.0f, accent_);
+                else if (n == level) r.ellipse(at, 11.0f, 11.0f, theme::kGold.alpha(0.65f + 0.35f * std::sin(time_ * 7.0f)));
+                else r.ring(at, 11.0f, 3.0f, theme::kStroke);
+            }
+        }
+        if (perk != Perk::Mend && level == 0) {
+            const Rect tag{card.x + 24.0f, card.y + 24.0f, 96.0f, 44.0f};
+            r.roundRect(tag, 22.0f, theme::kGold);
+            r.text(TextStyle::Caption, "NEW", tag.cx(), tag.cy(), theme::kBackground, Align::Center);
+        }
         r.text(TextStyle::Caption, info.text, card.cx(), card.y + 392.0f, theme::kTextDim, Align::Center);
         std::snprintf(text, sizeof(text), "%d", i + 1);
         r.ellipse({card.cx(), card.bottom() - 46.0f}, 24.0f, 24.0f, theme::kBackground);
@@ -1035,65 +1034,102 @@ void EmberScreen::drawPause(Renderer& r) {
 
     const float x = 1060.0f;
     char text[64];
-    r.text(TextStyle::Title, "Paused", x, 130.0f, theme::kText);
-    r.text(TextStyle::Body, ember::biome(region_).name, x, 204.0f, ember::biome(region_).detail);
+    r.text(TextStyle::Title, "Paused", x, 100.0f, theme::kText);
+    r.text(TextStyle::Body, ember::biome(region_).name, x, 166.0f, ember::biome(region_).detail);
 
     clockText(text, sizeof(text), game_.time());
-    ui::stat(r, "TIME", text, x, 276.0f, Align::Left);
-    ui::stat(r, "FALLS", game_.deaths(), x + 220.0f, 276.0f, Align::Left);
-    ui::stat(r, "SCORE", game_.score(), x + 420.0f, 276.0f, Align::Left, accent_);
+    ui::stat(r, "TIME", text, x, 226.0f, Align::Left);
+    ui::stat(r, "DEATHS", game_.deaths(), x + 220.0f, 226.0f, Align::Left);
+    ui::stat(r, "SCORE", game_.score(), x + 420.0f, 226.0f, Align::Left, accent_);
 
-    r.text(TextStyle::Caption, "YOUR FLAME", x, 410.0f, theme::kTextFaint);
+    r.text(TextStyle::Caption, "YOUR UPGRADES", x, 356.0f, theme::kTextFaint);
     int shown = 0;
     for (int i = 0; i < static_cast<int>(Perk::Mend); ++i) {
         const Perk perk = static_cast<Perk>(i);
         if (game_.level(perk) == 0) continue;
-        const Vec2 at{x + 34.0f + (shown % 7) * 104.0f, 460.0f + (shown / 7) * 100.0f};
-        r.ellipse(at, 36.0f, 36.0f, theme::kSurface);
-        ember::drawPerkIcon(r, perk, at, 52.0f, time_);
+        const Vec2 at{x + 42.0f + (shown % 7) * 112.0f, 414.0f + (shown / 7) * 94.0f};
+        r.ellipse(at, 43.0f, 43.0f, theme::kSurface);
+        ember::drawPerkIcon(r, perk, at, 64.0f, time_);
         std::snprintf(text, sizeof(text), "%d", game_.level(perk));
-        r.text(TextStyle::Caption, text, at.x + 34.0f, at.y + 30.0f, theme::kText, Align::Center);
+        r.ellipse({at.x + 34.0f, at.y + 28.0f}, 17.0f, 17.0f, theme::kSurfaceHigh);
+        r.text(TextStyle::Caption, text, at.x + 34.0f, at.y + 28.0f, theme::kText, Align::Center);
         ++shown;
     }
 
-    r.text(TextStyle::Caption, "MOVES", x, 646.0f, theme::kTextFaint);
-    float y = 692.0f;
-    for (int bit : {static_cast<int>(kSlam), static_cast<int>(kDash), static_cast<int>(kWings), static_cast<int>(kClaws)}) {
-        const bool have = (game_.abilities() & bit) != 0;
-        r.ellipse({x + 10.0f, y}, 9.0f, 9.0f, have ? kGlim : theme::kStroke);
-        r.text(TextStyle::Caption, have ? abilityText(bit).how : "Not yet found", x + 36.0f, y,
-               have ? theme::kText : theme::kTextFaint);
-        y += 46.0f;
+    r.text(TextStyle::Caption, "YOUR POWERS", x, 578.0f, theme::kTextFaint);
+    int column = 0;
+    for (int i = 0; i < static_cast<int>(Art::Count); ++i) {
+        const Art art = static_cast<Art>(i);
+        if (!game_.owns(art)) continue;
+        const float cx = x + 58.0f + column++ * 142.0f;
+        r.ellipse({cx, 640.0f}, 43.0f, 43.0f, theme::kSurface);
+        ember::drawArtIcon(r, art, {cx, 640.0f}, 64.0f, time_);
+        const char key[2] = {static_cast<char>('1' + i), '\0'};
+        ember::drawKeys(r, {cx - 34.0f, 610.0f}, key, 36.0f);
+        r.text(TextStyle::Caption, artInfo(art).name, cx, 706.0f, theme::kText, Align::Center, 0.86f);
     }
 
-    r.text(TextStyle::Caption, "Map: orange lantern, gold chest, teal power, red guardian", x, 910.0f, theme::kTextDim);
-    ui::hints(r, x + 300.0f, 988.0f, {{"OK", "Resume"}, {"BACK", "Save and quit"}});
+    r.text(TextStyle::Caption, "YOUR MOVES", x, 758.0f, theme::kTextFaint);
+    for (int i = 0; i < 4; ++i) {
+        const Move& move = kMoves[i];
+        const bool have = (game_.abilities() & move.ability) != 0;
+        const float cx = x + 90.0f + i * 204.0f;
+        r.ellipse({cx, 822.0f}, 45.0f, 45.0f, theme::kSurface);
+        if (!have) {
+            r.text(TextStyle::Label, "?", cx, 822.0f, theme::kTextFaint, Align::Center);
+            continue;
+        }
+        ember::drawAbilityIcon(r, move.ability, {cx, 822.0f}, 68.0f, time_);
+        r.text(TextStyle::Caption, move.name, cx, 888.0f, theme::kText, Align::Center);
+        ember::drawKeys(r, {cx, 934.0f}, move.keys, 36.0f);
+    }
+
+    // What the pictures on the map are.
+    const float ly = 990.0f;
+    ember::drawLanternIcon(r, {x + 18.0f, ly}, 40.0f, time_);
+    r.text(TextStyle::Caption, "Rest", x + 44.0f, ly, theme::kTextDim);
+    ember::drawChestIcon(r, {x + 162.0f, ly}, 38.0f);
+    r.text(TextStyle::Caption, "Chest", x + 190.0f, ly, theme::kTextDim);
+    ember::drawHeart(r, {x + 324.0f, ly}, 36.0f, kThreat);
+    r.text(TextStyle::Caption, "Heart", x + 350.0f, ly, theme::kTextDim);
+    ember::drawGuardianIcon(r, {x + 484.0f, ly - 4.0f}, 46.0f, time_);
+    r.text(TextStyle::Caption, "Boss", x + 510.0f, ly, theme::kTextDim);
+    r.ellipse({x + 622.0f, ly}, 11.0f, 11.0f, theme::kText);
+    r.text(TextStyle::Caption, "You", x + 644.0f, ly, theme::kTextDim);
+    ui::hints(r, x + 360.0f, 1044.0f, {{"OK", "Resume"}, {"BACK", "Save and quit"}});
 }
 
 void EmberScreen::drawReady(Renderer& r) {
-    const Rect card = drawTitleCard(r, "Relight the heart of the mountain.");
+    const Rect card = drawTitleCard(r, "Bring the fire back to the mountain.");
     drawBest(r, card, card.y + 300.0f);
 
-    const char* rows[5] = {"A new cave every run. Attacks are automatic",
-                           "OK jumps, DOWN drops through ledges",
-                           "Rest at lanterns to heal and grow",
-                           "Number keys cast the powers you find",
-                           "Deeper is deadlier. Guardians hold embers"};
+    const char* rows[5] = {"You attack all by yourself",
+                           "OK jumps, DOWN drops down",
+                           "Rest at lanterns to get stronger",
+                           "Number keys use your powers",
+                           "Beat 3 bosses to open the last door"};
     float y = card.y + 448.0f;
     for (int i = 0; i < 5; ++i, y += 52.0f) {
-        ember::drawFlame(r, {card.x + 68.0f, y + 12.0f}, 20.0f, time_ + i, kFire, kFireHot);
-        r.text(TextStyle::Caption, rows[i], card.x + 100.0f, y, theme::kText);
+        const Vec2 at{card.x + 72.0f, y};
+        switch (i) {
+            case 0: ember::drawPerkIcon(r, Perk::Blade, at, 44.0f, time_); break;
+            case 1: ember::drawKeys(r, at, "O", 30.0f); break;
+            case 2: ember::drawLanternIcon(r, at, 46.0f, time_); break;
+            case 3: ember::drawArtIcon(r, Art::Flare, at, 46.0f, time_); break;
+            default: ember::drawGuardianIcon(r, {at.x, at.y - 4.0f}, 50.0f, time_); break;
+        }
+        r.text(TextStyle::Caption, rows[i], card.x + 112.0f, y, theme::kText);
     }
 
     const bool saved = EmberGame::hasSave(app_.save());
     const Rect button{card.x + 56.0f, card.bottom() - 188.0f, card.w - 112.0f, 88.0f};
     if (!saved) {
         r.roundRect(button, 22.0f, accent_);
-        r.text(TextStyle::Label, "Press OK to descend", button.cx(), button.cy(), theme::kBackground, Align::Center);
+        r.text(TextStyle::Label, "Press OK to play", button.cx(), button.cy(), theme::kBackground, Align::Center);
         ui::hints(r, card.cx(), card.bottom() - 48.0f, {{"BACK", "Menu"}});
         return;
     }
-    const char* labels[2] = {"Continue", confirmErase_ ? "OK again to erase your run" : "New descent"};
+    const char* labels[2] = {"Continue", confirmErase_ ? "OK again to erase your run" : "New game"};
     for (int i = 0; i < 2; ++i) {
         const Rect b{button.x, button.y - 104.0f + i * 104.0f, button.w, button.h};
         const bool focused = menu_ == i;
@@ -1107,7 +1143,7 @@ void EmberScreen::drawOver(Renderer& r) {
     const Rect card = drawModal(r, 760.0f, 640.0f);
     char text[64];
     ember::drawFlame(r, {card.cx(), card.y + 170.0f}, 90.0f, time_, kFire, kFireHot);
-    r.text(TextStyle::Heading, "The Heart burns again", card.cx(), card.y + 232.0f, theme::kText, Align::Center);
+    r.text(TextStyle::Heading, "You win!", card.cx(), card.y + 232.0f, theme::kText, Align::Center);
     std::snprintf(text, sizeof(text), "%d", score());
     r.text(TextStyle::Display, text, card.cx(), card.y + 346.0f, accent_, Align::Center);
     if (newBest_) {
@@ -1118,9 +1154,9 @@ void EmberScreen::drawOver(Renderer& r) {
     }
     char clock[24];
     clockText(clock, sizeof(clock), game_.time());
-    std::snprintf(text, sizeof(text), "Time %s    Falls %d", clock, game_.deaths());
+    std::snprintf(text, sizeof(text), "Time %s    Deaths %d", clock, game_.deaths());
     r.text(TextStyle::Body, text, card.cx(), card.y + 496.0f, theme::kTextDim, Align::Center);
     if (phaseTime_ >= kRetryDelay) {
-        ui::hints(r, card.cx(), card.bottom() - 56.0f, {{"OK", "New descent"}, {"BACK", "Title"}});
+        ui::hints(r, card.cx(), card.bottom() - 56.0f, {{"OK", "New game"}, {"BACK", "Title"}});
     }
 }

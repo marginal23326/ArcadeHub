@@ -1,4 +1,5 @@
 #include "games/emberdeep/ember_art.h"
+#include "games/emberdeep/ember_icons.h"
 
 #include <algorithm>
 #include <cmath>
@@ -133,15 +134,22 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
         if (!visible(c.x, c.y)) continue;
         const Vec2 foot{(c.x + 0.5f) * T, (c.y + 1.0f) * T};
         const bool open = game.chestOpen(i);
-        const bool power = c.loot == Loot::Slam || c.loot == Loot::Dash;
-        const Color trim = power ? kGlim : c.loot == Loot::Vigor ? kThreat : theme::kGold;
+        const bool power = c.loot != Loot::Perk && c.loot != Loot::Vigor;
+        const Color trim = c.loot == Loot::Slam || c.loot == Loot::Dash ? kGlim
+                           : c.loot == Loot::Ward                      ? artColor(Art::Ward)
+                           : c.loot == Loot::Hush                      ? artColor(Art::Hush)
+                           : c.loot == Loot::Lance                     ? artColor(Art::Lance)
+                           : c.loot == Loot::Vigor                     ? kThreat
+                                                                       : theme::kGold;
         if (!open) r.glow({foot.x, foot.y - 30.0f}, power ? 170.0f : 90.0f, trim.alpha(power ? 0.4f : 0.25f));
-        if (power) {  // a shrine: a floating stone over a plinth
+        const float bob = std::sin(time * 2.5f + i) * 6.0f;
+        if (power) {  // a shrine: what it teaches floats over a plinth
             r.roundRect({foot.x - 38.0f, foot.y - 22.0f, 76.0f, 22.0f}, 6.0f, rgb(0x5B6478));
             if (!open) {
-                const float y = foot.y - 62.0f + std::sin(time * 2.5f) * 7.0f;
-                r.quad({foot.x, y - 30.0f}, {foot.x + 20.0f, y}, {foot.x, y + 30.0f}, {foot.x - 20.0f, y}, trim);
-                r.quad({foot.x, y - 30.0f}, {foot.x + 7.0f, y}, {foot.x, y + 30.0f}, {foot.x - 7.0f, y}, kWhite.alpha(0.6f));
+                const Vec2 at{foot.x, foot.y - 80.0f + bob};
+                r.ellipse(at, 44.0f, 44.0f, trim);
+                r.ellipse(at, 39.0f, 39.0f, kInk);
+                drawLootIcon(r, c.loot, at, 60.0f, time);
             }
             continue;
         }
@@ -153,6 +161,20 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
             r.roundRect({foot.x - 30.0f, foot.y - 48.0f, 60.0f, 20.0f}, 10.0f, wood);
             r.rect({foot.x - 30.0f, foot.y - 32.0f, 60.0f, 6.0f}, trim);
             r.ellipse({foot.x, foot.y - 26.0f}, 8.0f, 9.0f, trim);
+            // A heart or an upgrade arrow says what waits inside.
+            drawLootIcon(r, c.loot, {foot.x, foot.y - 78.0f + bob}, c.loot == Loot::Vigor ? 48.0f : 40.0f, time);
+        }
+    }
+
+    // An arrow over the lantern at hand when there are gems enough to upgrade.
+    if (game.atLantern() && game.glim() >= game.kindleCost()) {
+        for (const Lantern& l : world.lanterns()) {
+            if (std::fabs(l.x + 0.5f - game.hero().position.x) > 2.0f ||
+                std::fabs(l.y + 1.0f - game.hero().position.y) > 1.5f) {
+                continue;
+            }
+            drawUpBadge(r, {(l.x + 0.5f) * T, (l.y + 1.0f) * T - 156.0f + std::sin(time * 5.0f) * 7.0f}, 24.0f);
+            break;
         }
     }
 
@@ -164,7 +186,8 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
         eyes(r, {at.x, at.y + 8.0f}, 7.0f, 4.0f, 0.0f, kInk);
         char text[16];
         std::snprintf(text, sizeof(text), "%d", shade.glim);
-        r.text(TextStyle::Caption, text, at.x, at.y - 52.0f, kGlim, Align::Center);
+        drawGem(r, {at.x - 26.0f, at.y - 52.0f}, 24.0f);
+        r.text(TextStyle::Caption, text, at.x - 8.0f, at.y - 52.0f, kGlim);
     }
 }
 
@@ -469,8 +492,10 @@ void drawProjectile(Renderer& r, const Projectile& p, float time) {
             r.ellipse(c, radius * 1.1f, radius * 0.8f, kFireHot, angle);
             break;
         case Shot::Bomb:
-            r.ellipse(c, radius, radius, kWaxShade);
-            drawFlame(r, {c.x, c.y - radius + 4.0f}, 18.0f, time, kFire, kFireHot);
+            r.ellipse(c, radius * 1.15f, radius * 1.15f, kInk);
+            r.ellipse(c, radius, radius, rgb(0x4A4466));
+            r.ellipse(c + Vec2{-radius * 0.35f, -radius * 0.35f}, radius * 0.25f, radius * 0.25f, kWhite.alpha(0.8f));
+            drawFlame(r, {c.x + radius * 0.5f, c.y - radius * 0.8f}, 14.0f, time, kFire, kFireHot);
             break;
         case Shot::Spit:
             r.glow(c, radius * 2.6f, kThreat.alpha(0.5f));
@@ -508,83 +533,6 @@ void drawPickup(Renderer& r, const Pickup& p, float time) {
     const float s = p.value >= 8 ? 13.0f : 9.0f;
     r.glow(c, s * 2.6f, kGlim.alpha(0.35f));
     r.quad({c.x, c.y - s}, {c.x + s * 0.7f, c.y}, {c.x, c.y + s}, {c.x - s * 0.7f, c.y}, kGlim);
-}
-
-// --- Upgrade icons ----------------------------------------------------------------
-
-void drawPerkIcon(Renderer& r, Perk perk, Vec2 c, float size, float time) {
-    const float s = size * 0.5f;
-    switch (perk) {
-        case Perk::Blade:
-            r.arc(c, s * 0.75f, s * 0.26f, -2.4f, 3.4f, kFireHot, true);
-            r.arc(c, s * 0.4f, s * 0.16f, -1.8f, 2.6f, kFire, true);
-            break;
-        case Perk::Bolt:
-            r.ellipse(c + Vec2{-s * 0.35f, s * 0.35f}, s * 0.7f, s * 0.22f, kFire, -kPi * 0.25f);
-            r.ellipse(c + Vec2{s * 0.2f, -s * 0.2f}, s * 0.42f, s * 0.42f, kFireHot);
-            break;
-        case Perk::Fireflies:
-            r.ellipse(c, s * 0.25f, s * 0.25f, kWax);
-            for (int i = 0; i < 3; ++i) {
-                const Vec2 at = c + fromAngle(time * 2.0f + i * kTau / 3) * (s * 0.7f);
-                r.glow(at, s * 0.45f, kFireHot.alpha(0.6f));
-                r.ellipse(at, s * 0.16f, s * 0.16f, kFireHot);
-            }
-            break;
-        case Perk::Frost:
-            for (int i = 0; i < 3; ++i) {
-                const Vec2 d = fromAngle(i * kPi / 3) * (s * 0.8f);
-                r.line(c - d, c + d, s * 0.14f, rgb(0x9FE3FF));
-            }
-            r.ring(c, s * 0.42f, s * 0.1f, rgb(0xD8F4FF));
-            break;
-        case Perk::Chain: {
-            const Vec2 pts[4] = {{c.x + s * 0.3f, c.y - s * 0.85f}, {c.x - s * 0.3f, c.y}, {c.x + s * 0.2f, c.y + s * 0.02f}, {c.x - s * 0.25f, c.y + s * 0.85f}};
-            for (int i = 0; i < 3; ++i) r.line(pts[i], pts[i + 1], s * 0.2f, rgb(0xC9B6FF));
-            break;
-        }
-        case Perk::Bombs:
-            r.ellipse({c.x, c.y + s * 0.2f}, s * 0.55f, s * 0.55f, kWaxShade);
-            drawFlame(r, {c.x, c.y - s * 0.28f}, s * 0.55f, time, kFire, kFireHot);
-            break;
-        case Perk::Heart:
-        case Perk::Mend:
-            drawHeart(r, c, size * 0.8f, kThreat);
-            if (perk == Perk::Mend) {
-                r.rect({c.x - s * 0.08f, c.y - s * 0.35f, s * 0.16f, s * 0.55f}, kWhite);
-                r.rect({c.x - s * 0.27f, c.y - s * 0.16f, s * 0.54f, s * 0.16f}, kWhite);
-            }
-            break;
-        case Perk::Might:
-            r.quad({c.x, c.y - s * 0.85f}, {c.x + s * 0.2f, c.y + s * 0.2f}, {c.x, c.y + s * 0.4f}, {c.x - s * 0.2f, c.y + s * 0.2f}, kWax);
-            r.line({c.x - s * 0.45f, c.y + s * 0.38f}, {c.x + s * 0.45f, c.y + s * 0.38f}, s * 0.18f, theme::kGold);
-            r.line({c.x, c.y + s * 0.4f}, {c.x, c.y + s * 0.8f}, s * 0.16f, theme::kGold);
-            break;
-        case Perk::Haste:
-            r.ring(c, s * 0.72f, s * 0.14f, theme::kGold);
-            r.line(c, {c.x, c.y - s * 0.45f}, s * 0.14f, kWax);
-            r.line(c, {c.x + s * 0.34f, c.y + s * 0.1f}, s * 0.14f, kWax);
-            break;
-        case Perk::Magnet:
-            r.arc({c.x, c.y}, s * 0.5f, s * 0.3f, 0.0f, kPi, kThreat);
-            r.rect({c.x - s * 0.65f, c.y - s * 0.55f, s * 0.3f, s * 0.57f}, kThreat);
-            r.rect({c.x + s * 0.35f, c.y - s * 0.55f, s * 0.3f, s * 0.57f}, kThreat);
-            r.rect({c.x - s * 0.65f, c.y - s * 0.75f, s * 0.3f, s * 0.22f}, kWax);
-            r.rect({c.x + s * 0.35f, c.y - s * 0.75f, s * 0.3f, s * 0.22f}, kWax);
-            break;
-        case Perk::Swift:
-            for (int i = 0; i < 2; ++i) {
-                const float x = c.x - s * 0.55f + i * s * 0.6f;
-                r.line({x, c.y - s * 0.5f}, {x + s * 0.45f, c.y}, s * 0.2f, kGlim);
-                r.line({x + s * 0.45f, c.y}, {x, c.y + s * 0.5f}, s * 0.2f, kGlim);
-            }
-            break;
-        case Perk::Kindle:
-            r.glow(c, s, kFire.alpha(0.5f));
-            drawFlame(r, {c.x, c.y + s * 0.65f}, s * 1.05f, time, kFire, kFireHot);
-            break;
-        case Perk::Count: break;
-    }
 }
 
 }  // namespace ember

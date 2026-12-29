@@ -58,6 +58,5 @@ void drawPickup(Renderer& r, const Pickup& pickup, float time);
 
 void drawFlame(Renderer& r, Vec2 base, float size, float time, Color outer, Color inner);
 void drawHeart(Renderer& r, Vec2 center, float size, Color color);
-void drawPerkIcon(Renderer& r, Perk perk, Vec2 center, float size, float time);
 
 }  // namespace ember

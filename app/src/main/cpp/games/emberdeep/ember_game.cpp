@@ -22,28 +22,28 @@ constexpr float kHealTime = 0.6f;
 constexpr float kDeathTime = 1.6f;
 
 const PerkInfo kPerks[static_cast<int>(Perk::Count)] = {
-    {"Wick Blade", "Slashes at anything close", 3},
-    {"Ember Bolt", "Throws fire at the nearest foe", 3},
-    {"Fireflies", "Motes circle you and burn", 3},
-    {"Frost Pulse", "A ring that hurts and slows", 3},
-    {"Storm Spark", "Lightning leaps between foes", 3},
-    {"Wax Bombs", "Lobbed blasts hit groups", 3},
-    {"Heart", "One more heart", 5},
-    {"Might", "All damage +20%", 5},
-    {"Haste", "Attack 15% more often", 4},
-    {"Lodestone", "Pull glim from further off", 2},
-    {"Swiftness", "Move 8% faster", 3},
-    {"Kindling", "Focus fills faster", 3},
-    {"Mend", "Restore all your hearts", 999},
+    {"Sword", "Hits enemies close to you", 3},
+    {"Fireball", "Shoots the nearest enemy", 3},
+    {"Fireflies", "Glowing bugs circle you", 3},
+    {"Ice Ring", "Hurts and slows enemies", 3},
+    {"Lightning", "Jumps from enemy to enemy", 3},
+    {"Bombs", "Throws bombs that explode", 3},
+    {"Extra Heart", "One more heart", 5},
+    {"Stronger", "Hit 20% harder", 5},
+    {"Rapid Fire", "Attack 15% more often", 4},
+    {"Magnet", "Grab gems from far away", 2},
+    {"Fast Feet", "Run faster", 3},
+    {"Quick Energy", "Energy fills faster", 3},
+    {"Full Health", "Fill all your hearts", 999},
 };
 
 const ArtInfo kArts[static_cast<int>(Art::Count)] = {
-    {"Mend", "Stand still to restore a heart", 1},
-    {"Flare", "A burst that scorches everything near", 3},
-    {"Ward", "A shell of wax that takes the next hit", 1},
-    {"Hush", "Stops time for everything but you", 2},
-    {"Sunlance", "A beam of fire clean across the cave", 2},
-    {"Recall", "Return to your last lantern", 0},
+    {"Heal", "Stand still to get a heart back", 1},
+    {"Big Boom", "Blasts everything near you", 3},
+    {"Shield", "Blocks the next hit", 1},
+    {"Stop Time", "Enemies freeze. You can move", 2},
+    {"Big Beam", "A huge beam straight ahead", 2},
+    {"Go Back", "Jump back to your lantern", 0},
 };
 
 constexpr float kWardTime = 12.0f;
