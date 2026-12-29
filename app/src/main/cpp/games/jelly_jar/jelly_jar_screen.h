@@ -63,6 +63,7 @@ private:
     float time_ = 0.0f;
     float jarX_;
     float shake_ = 0.0f;
+    float rumble_ = 0.0f;  // the jar rocking after the player's own shake
     float thudWait_ = 0.0f;   // keeps landing sounds from piling up
     float newSize_ = 0.0f;    // shows the "new size" banner while positive
     float shownScore_ = 0.0f; // the counter rolls up to the score

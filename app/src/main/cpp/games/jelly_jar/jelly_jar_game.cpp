@@ -12,7 +12,8 @@ constexpr float kMaxPush = 3.0f;        // overlap resolved per substep, so noth
 constexpr float kFriction = 0.05f;
 constexpr float kTouchSlop = 1.5f;      // jellies this close count as touching
 constexpr float kMaxRise = 420.0f;      // contacts never fling a jelly up faster than this
-constexpr float kShakeRise = 920.0f;    // the same while a shake is throwing them
+constexpr float kShakeRise = 1380.0f;   // the same while a shake is throwing them
+constexpr float kSky = 250.0f;          // room between the danger line and the top of the screen
 
 constexpr float kRadii[JellyJarGame::kTiers] = {28.0f,  37.0f,  49.0f,  59.0f,  73.0f, 86.0f,
                                                 99.0f, 113.0f, 128.0f, 145.0f, 165.0f};
@@ -111,7 +112,7 @@ bool JellyJarGame::shake(Rng& rng) {
         if (!j.alive) continue;
         const float heft = 1.0f - 0.04f * j.tier;  // big ones move a little less
         j.velocity = j.velocity +
-                     Vec2{rng.range(-520.0f, 520.0f) * heft, -rng.range(520.0f, 920.0f) * heft};
+                     Vec2{rng.range(-780.0f, 780.0f) * heft, -rng.range(780.0f, 1380.0f) * heft};
         j.wobble = 0.16f;
         j.wobbleTime = 0.0f;
         j.overTime = 0.0f;
@@ -292,8 +293,10 @@ void JellyJarGame::substep(float h, JellyEvents& events) {
         Vec2 solved = (j.position - j.previous) * (1.0f / h);
         // Pushing two overlapping jellies apart must not fling them: a merge that
         // swells into its neighbours would otherwise launch them up the jar.
-        // A shake is allowed to throw them higher, but never off the screen.
-        solved.y = std::max(solved.y, grace_ > 0.0f ? -kShakeRise : -kMaxRise);
+        // A shake is allowed to throw them much higher, but never off the screen.
+        const float room = std::max(0.0f, j.position.y - j.radius + kSky);
+        const float rise = grace_ > 0.0f ? std::min(kShakeRise, std::sqrt(2.0f * kGravity * room)) : kMaxRise;
+        solved.y = std::max(solved.y, -rise);
         // How much speed the contacts took away: a hard stop squashes the jelly.
         const float impact = j.velocity.y - solved.y;
         if (impact > 420.0f) {

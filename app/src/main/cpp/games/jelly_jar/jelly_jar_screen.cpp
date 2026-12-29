@@ -47,7 +47,7 @@ void JellyJarScreen::restart() {
     particles_.clear();
     for (Popup& p : popups_) p.age = kPopupTime;
     aimX_ = demoTarget_ = Game::kWidth * 0.5f;
-    holdTime_ = reload_ = shake_ = thudWait_ = newSize_ = demoWait_ = shownScore_ = hudFade_ = 0.0f;
+    holdTime_ = reload_ = shake_ = rumble_ = thudWait_ = newSize_ = demoWait_ = shownScore_ = hudFade_ = 0.0f;
     dropQueued_ = false;
 }
 
@@ -100,7 +100,7 @@ void JellyJarScreen::playKey(Key key, bool down) {
             break;
         case Key::Up:
             if (game_.shake(app_.rng())) {
-                shake_ = 0.45f;
+                rumble_ = 0.9f;
                 mixer.play(Sfx::Swoosh, 0.6f);
                 mixer.play(Sfx::Perfect, 0.7f);
             } else {
@@ -177,6 +177,7 @@ void JellyJarScreen::tick(float dt) {
     time_ += dt;
     reload_ += dt;
     shake_ = std::max(0.0f, shake_ - dt);
+    rumble_ = std::max(0.0f, rumble_ - dt);
     thudWait_ = std::max(0.0f, thudWait_ - dt);
     newSize_ = std::max(0.0f, newSize_ - dt);
     particles_.update(dt);
@@ -314,9 +315,11 @@ void JellyJarScreen::drawEffects(Renderer& r) {
 void JellyJarScreen::drawWorld(Renderer& r) {
     r.push();
     float dx = 0.0f, dy = 0.0f;
-    if (shake_ > 0.0f) {
-        dx = std::sin(time_ * 61.0f) * shake_ * 40.0f;
-        dy = std::cos(time_ * 47.0f) * shake_ * 30.0f;
+    // The rumble lasts longer than a knock, so it is scaled by its own measure.
+    const float force = std::max(shake_, rumble_ * 0.75f);
+    if (force > 0.0f) {
+        dx = std::sin(time_ * 61.0f) * force * 40.0f;
+        dy = std::cos(time_ * 47.0f) * force * 30.0f;
     }
     r.translate(jarX_ + dx, kJarY + dy);
     drawJar(r);
