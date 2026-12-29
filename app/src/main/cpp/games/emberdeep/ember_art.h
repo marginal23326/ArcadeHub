@@ -47,6 +47,11 @@ struct HeroPose {
     bool flare = false;   // the flame burns taller with focus to spend
     float lean = 0.0f;
     float opacity = 1.0f;
+    float rise = 0.0f;     // vertical speed; negative going up
+    bool content = false;  // eyes shut happily while healing
+    bool hurt = false;
+    bool dashing = false;
+    bool ghost = false;    // only the shape a dash leaves behind
 };
 void drawHero(Renderer& r, Vec2 feet, const HeroPose& pose, float time);
 void drawFoe(Renderer& r, const Enemy& enemy, int region, float time);

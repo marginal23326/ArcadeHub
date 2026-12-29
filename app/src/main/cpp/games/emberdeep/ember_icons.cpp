@@ -78,15 +78,12 @@ struct Pen {
 
     // The hero in miniature: this is "you" wherever it appears.
     void you(float x, float y, float height, float time) const {
-        const float h = height * s, w = h * 0.62f;
-        const Vec2 m = at(x, y);
-        const float bottom = m.y + h * 0.5f, body = h * 0.62f, top = bottom - body;
-        r.roundRect({m.x - w * 0.5f, top, w, body}, w * 0.32f, kWax);
-        r.rect({m.x - w * 0.5f, bottom - body * 0.34f, w, body * 0.18f}, kFire);
-        for (float side : {-1.0f, 1.0f}) {
-            r.ellipse({m.x + side * w * 0.18f, top + body * 0.34f}, h * 0.052f, h * 0.072f, kInk);
-        }
-        drawFlame(r, {m.x, top + h * 0.02f}, h * 0.33f, time, kFire, kFireHot);
+        constexpr float kDrawn = 88.0f;  // how tall drawHero draws
+        r.push();
+        r.translate(c.x + x * s, c.y + y * s);
+        r.scale(height * s / kDrawn, {0.0f, 0.0f});
+        drawHero(r, {0.0f, kDrawn * 0.5f}, HeroPose{}, time);
+        r.pop();
     }
 
     // A small grumpy creature: "an enemy".

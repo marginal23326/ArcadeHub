@@ -593,9 +593,14 @@ void EmberScreen::drawHeroAndAllies(Renderer& r) {
     pose.squash = hero.slamming || hero.dashTime > 0.0f ? -0.25f : squash_;
     pose.flare = game_.charge() >= EmberGame::kPips;
     if (hero.wall != 0) pose.facing = -hero.wall;
+    pose.rise = hero.velocity.y;
+    pose.content = hero.healing > 0.0f || hero.recalling > 0.0f;
+    pose.hurt = flash_ > 0.0f;
+    pose.dashing = hero.dashTime > 0.0f;
 
     if (trailAlpha_ > 0.0f) {
         ember::HeroPose ghost = pose;
+        ghost.ghost = true;
         for (int i = 4; i >= 1; --i) {
             ghost.opacity = trailAlpha_ * (0.35f - i * 0.06f);
             ember::drawHero(r, ember::px(trail_[i]), ghost, time_);

@@ -194,33 +194,127 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
 // --- The hero ------------------------------------------------------------------
 
 void drawHero(Renderer& r, Vec2 feet, const HeroPose& pose, float time) {
+    constexpr Color kOutline = rgb(0x3A2230);
+    constexpr Color kRim = rgb(0xFFFBF0);
+    constexpr Color kScarfShade = rgb(0xD9512F);
+    constexpr Color kShoe = rgb(0x9A4E3C);
+    constexpr Color kCheek = rgb(0xFF7F93);
+
     r.push();
     r.fade(pose.opacity);
+    const float f = static_cast<float>(pose.facing);
     const float squash = clampf(pose.squash, -0.3f, 0.35f);
-    const float w = 40.0f * (1.0f + squash * 0.7f);
-    const float h = 46.0f * (1.0f - squash * 0.7f);
+    const float w = 42.0f * (1.0f + squash * 0.7f);
+    const float h = 45.0f * (1.0f - squash * 0.7f);
+    const bool walking = pose.grounded && std::fabs(std::sin(pose.run)) > 0.01f;
+    // Standing still, it breathes.
+    const float breath = pose.grounded && !walking ? std::sin(time * 2.6f) * 0.9f : 0.0f;
     const float bob = pose.grounded ? std::fabs(std::sin(pose.run)) * 4.0f : 0.0f;
-    const float bottom = feet.y - 8.0f - bob;
+    const float bottom = feet.y - 7.0f - bob;
+    const float top = bottom - h - breath;
     const float cx = feet.x + pose.lean;
+    const Rect body{cx - w * 0.5f, top, w, bottom - top};
+    const float flame = pose.flare ? 33.0f : 26.0f;
 
-    // Feet.
-    const float stride = pose.grounded ? std::sin(pose.run) * 9.0f : 5.0f * pose.facing;
-    r.ellipse({feet.x - 10.0f + stride, feet.y - 5.0f}, 9.0f, 6.0f, kWaxShade);
-    r.ellipse({feet.x + 10.0f - stride, feet.y - 5.0f}, 9.0f, 6.0f, kWaxShade);
-    // Wax body with a drip or two.
-    r.roundRect({cx - w * 0.5f, bottom - h, w, h}, 16.0f, kWax);
-    r.roundRect({cx - pose.facing * w * 0.5f - 5.0f, bottom - h + 8.0f, 10.0f, 22.0f}, 5.0f, kWaxShade);
-    r.roundRect({cx + pose.facing * 6.0f - 5.0f, bottom - h - 2.0f, 10.0f, 16.0f}, 5.0f, kWaxShade);
-    // Face.
-    eyes(r, {cx + pose.facing * 7.0f, bottom - h * 0.52f}, 7.5f, 4.6f, 0.0f, kInk);
-    // Scarf trailing behind.
-    const float flutter = std::sin(time * 11.0f) * (pose.grounded ? 2.0f : 6.0f);
-    r.roundRect({cx - w * 0.5f - 1.0f, bottom - 17.0f, w + 2.0f, 9.0f}, 4.0f, kFire);
-    triangle(r, {cx - pose.facing * w * 0.42f, bottom - 17.0f}, {cx - pose.facing * w * 0.42f, bottom - 6.0f},
-             {cx - pose.facing * (w * 0.5f + 26.0f), bottom - 10.0f + flutter}, kFire);
-    // The flame.
-    const Vec2 wick{cx, bottom - h + 1.0f};
-    drawFlame(r, wick, pose.flare ? 34.0f : 27.0f, time, kFire, kFireHot);
+    if (pose.ghost) {
+        r.roundRect(body, 18.0f, kWax);
+        drawFlame(r, {cx, top - 2.0f}, flame, time, kFire, kFireHot);
+        r.pop();
+        return;
+    }
+
+    // Little shoes.
+    const float stride = pose.grounded ? std::sin(pose.run) * 9.0f : 4.0f * f;
+    for (float side : {-1.0f, 1.0f}) {
+        const Vec2 foot{feet.x + side * (10.0f - stride), feet.y - (pose.grounded ? 5.0f : 3.0f)};
+        r.ellipse(foot, 11.0f, 8.0f, kOutline);
+        r.ellipse(foot, 8.5f, 5.5f, kShoe);
+        r.ellipse({foot.x + f * 2.0f, foot.y - 2.0f}, 3.5f, 1.8f, kWhite.alpha(0.45f));
+    }
+
+    // Scarf tails, streaming out from behind.
+    const float flutter = std::sin(time * 11.0f) * (pose.grounded ? 2.5f : 5.0f);
+    const float lift = pose.grounded ? 0.0f : clampf(pose.rise, -12.0f, 12.0f) * 0.9f;
+    const Vec2 knot{cx - f * w * 0.46f, bottom - 8.0f};
+    const float reach = walking || pose.dashing || !pose.grounded ? 30.0f : 22.0f;
+    for (int i = 0; i < 2; ++i) {
+        const float sway = i ? -flutter : flutter;
+        const Vec2 end{knot.x - f * (reach - i * 6.0f), knot.y + 1.0f + i * 9.0f + sway + lift};
+        triangle(r, {knot.x, knot.y - 8.0f}, {knot.x, knot.y + 8.0f}, {end.x - f * 3.5f, end.y}, kOutline);
+        triangle(r, {knot.x, knot.y - 5.0f}, {knot.x, knot.y + 5.0f}, end, i ? kScarfShade : kFire);
+    }
+
+    // The candle: outline first, then wax over it.
+    r.roundRect(body.inset(-3.0f), 20.0f, kOutline);
+    r.ellipse({cx, bottom - 5.0f}, w * 0.55f + 3.0f, 9.0f, kOutline);
+    r.ellipse({cx, bottom - 5.0f}, w * 0.55f, 6.5f, kWax);  // wax pooling at the foot
+    r.roundRect(body, 18.0f, kWax);
+    const float back = cx - f * (w * 0.5f - 4.0f);
+    r.roundRect({back - 4.0f, top + 10.0f, 8.0f, h - 18.0f}, 4.0f, kWaxShade.alpha(0.8f));
+    r.roundRect({cx + f * (w * 0.5f - 6.0f) - 2.0f, top + 13.0f, 4.0f, 8.0f}, 2.0f, kWhite.alpha(0.85f));
+
+    // The melted rim, with drips running over the edge.
+    r.ellipse({cx, top + 3.0f}, w * 0.5f, 7.0f, kRim);
+    r.roundRect({cx - f * w * 0.36f - 4.5f, top + 3.0f, 9.0f, 17.0f}, 4.5f, kRim);
+    r.roundRect({cx - f * w * 0.12f - 3.5f, top + 3.0f, 7.0f, 9.0f}, 3.5f, kRim);
+    r.roundRect({cx + f * w * 0.36f - 3.5f, top + 3.0f, 7.0f, 11.0f}, 3.5f, kRim);
+    r.ellipse({cx, top + 2.0f}, w * 0.27f, 3.5f, kWaxShade);
+
+    // Face: big shining eyes, rosy cheeks and a small mouth.
+    const float eyeY = top + h * 0.44f;
+    const float faceX = cx + f * 4.0f;
+    const bool blink = std::fmod(time, 3.3f) < 0.13f;
+    for (float side : {-1.0f, 1.0f}) {
+        const Vec2 eye{faceX + side * 8.5f, eyeY};
+        if (pose.content) {  // ^ ^
+            r.line({eye.x - 4.5f, eye.y + 2.0f}, {eye.x, eye.y - 3.0f}, 2.8f, kInk);
+            r.line({eye.x, eye.y - 3.0f}, {eye.x + 4.5f, eye.y + 2.0f}, 2.8f, kInk);
+        } else if (pose.hurt) {  // > <
+            r.line({eye.x + side * 4.0f, eye.y - 4.0f}, {eye.x - side * 3.0f, eye.y}, 2.8f, kInk);
+            r.line({eye.x - side * 3.0f, eye.y}, {eye.x + side * 4.0f, eye.y + 4.0f}, 2.8f, kInk);
+        } else if (blink) {
+            r.line({eye.x - 4.0f, eye.y + 1.0f}, {eye.x + 4.0f, eye.y + 1.0f}, 2.8f, kInk);
+        } else {
+            r.ellipse(eye, 5.4f, 6.8f, kInk);
+            r.ellipse({eye.x + f * 1.5f, eye.y - 2.5f}, 2.4f, 2.6f, kWhite);
+            r.ellipse({eye.x - f * 1.8f, eye.y + 2.8f}, 1.2f, 1.2f, kWhite.alpha(0.85f));
+        }
+        r.ellipse({faceX + side * w * 0.29f, eyeY + 8.0f}, 4.4f, 2.8f, kCheek.alpha(0.7f));
+    }
+    const Vec2 mouth{faceX, eyeY + 8.0f};
+    if (pose.hurt || (!pose.grounded && !pose.dashing)) {  // "o!"
+        const float open = pose.hurt || pose.rise > 6.0f ? 3.6f : 2.7f;
+        r.ellipse(mouth, open, open + 0.6f, kInk);
+        r.ellipse({mouth.x, mouth.y + open * 0.45f}, open * 0.6f, open * 0.45f, kCheek);
+    } else {
+        r.arc({mouth.x, mouth.y - 2.0f}, 3.6f, 2.2f, 0.45f, kPi - 0.9f, kInk, true);
+    }
+
+    // The scarf wrapped round, with its knot.
+    r.roundRect({cx - w * 0.5f - 4.0f, bottom - 12.5f, w + 8.0f, 11.0f}, 5.5f, kOutline);
+    r.roundRect({cx - w * 0.5f - 2.0f, bottom - 10.5f, w + 4.0f, 7.0f}, 3.5f, kFire);
+    r.rect({cx - w * 0.5f + 2.0f, bottom - 6.0f, w - 4.0f, 2.0f}, kScarfShade);
+    r.ellipse(knot, 6.5f, 6.5f, kOutline);
+    r.ellipse(knot, 4.5f, 4.5f, kFire);
+
+    // Stubby hands: swinging when walking, flung up in the air.
+    for (float side : {-1.0f, 1.0f}) {
+        const float swing = walking ? std::sin(pose.run) * 4.0f * side : 0.0f;
+        const Vec2 hand{cx + side * (w * 0.5f + (pose.grounded ? 1.0f : 5.0f) + swing * 0.6f),
+                        pose.grounded ? bottom - 12.0f : bottom - 22.0f + lift * 0.35f};
+        r.ellipse(hand, 7.0f, 6.5f, kOutline);
+        r.ellipse(hand, 4.8f, 4.3f, kWax);
+    }
+
+    // Wick, flame and the odd rising spark.
+    r.line({cx, top + 2.0f}, {cx, top - 5.0f}, 3.5f, kInk);
+    r.glow({cx, top - 16.0f}, flame * 1.1f, kFireHot.alpha(0.4f));
+    drawFlame(r, {cx, top - 3.0f}, flame, time, kFire, kFireHot);
+    for (int i = 0; i < 2; ++i) {
+        const float t = std::fmod(time * 0.8f + i * 0.5f, 1.0f);
+        const Vec2 spark{cx + std::sin(time * 3.0f + i * 2.5f) * 9.0f - f * t * 6.0f, top - flame - t * 20.0f};
+        r.ellipse(spark, 2.6f * (1.0f - t), 2.6f * (1.0f - t), kFireHot);
+    }
     r.pop();
 }
 
