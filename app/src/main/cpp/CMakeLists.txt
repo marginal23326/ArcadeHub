@@ -12,6 +12,7 @@ set(ARCADEHUB_CORE_SOURCES
     gfx/renderer.cpp
     storage/save_data.cpp
     ui/game_screen.cpp
+    ui/goals.cpp
     ui/widgets.cpp
     games/hub/hub_screen.cpp
     games/jelly_jar/jelly_art.cpp
@@ -19,6 +20,7 @@ set(ARCADEHUB_CORE_SOURCES
     games/jelly_jar/jelly_jar_screen.cpp
     games/block_stack/block_stack_game.cpp
     games/block_stack/block_stack_screen.cpp
+    games/echo_runner/echo_runner_art.cpp
     games/echo_runner/echo_runner_game.cpp
     games/echo_runner/echo_runner_screen.cpp
     games/emberdeep/ember_art.cpp
@@ -31,6 +33,7 @@ set(ARCADEHUB_CORE_SOURCES
     games/emberdeep/ember_screen.cpp
     games/emberdeep/ember_sprites.cpp
     games/emberdeep/ember_world.cpp
+    games/orbit_hop/orbit_hop_art.cpp
     games/orbit_hop/orbit_hop_game.cpp
     games/orbit_hop/orbit_hop_screen.cpp
     games/snake/ai/engine.cpp

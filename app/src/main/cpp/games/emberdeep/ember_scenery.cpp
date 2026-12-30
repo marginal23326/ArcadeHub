@@ -17,7 +17,6 @@ constexpr float T = kTile;
 constexpr float W = Renderer::kWidth;
 constexpr float H = Renderer::kHeight;
 constexpr Color kInk = rgb(0x1A1420);
-constexpr Color kWhite = rgb(0xFFFFFF);
 
 enum Region { kMoss, kCrystal, kForge, kHeart };
 

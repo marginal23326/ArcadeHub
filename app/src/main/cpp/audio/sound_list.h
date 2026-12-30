@@ -16,6 +16,11 @@
     X(GameOver2, "sfx/gameover2.wav") \
     X(GameOver3, "sfx/gameover3.wav") \
     X(GameOver4, "sfx/gameover4.wav") \
+    X(EchoShatter, "sfx/arcade/echo_shatter.wav") \
+    X(EchoFall, "sfx/arcade/echo_fall.wav") \
+    X(OrbitNova, "sfx/arcade/orbit_nova.wav") \
+    X(OrbitSwallow, "sfx/arcade/orbit_swallow.wav") \
+    X(OrbitLost, "sfx/arcade/orbit_lost.wav") \
     X(EmberStep1, "sfx/ember/step1.wav") \
     X(EmberStep2, "sfx/ember/step2.wav") \
     X(EmberStep3, "sfx/ember/step3.wav") \
@@ -118,7 +123,8 @@
     X(Forge, "music/forge.wav") \
     X(Heart, "music/heart.wav") \
     X(Boss, "music/boss.wav") \
-    X(Final, "music/final.wav")
+    X(Final, "music/final.wav") \
+    X(EchoNeon, "music/arcade/echo_neon.wav")
 
 #define ARCADEHUB_SOUND_ID(name, path) name,
 enum class Sfx { ARCADEHUB_SOUNDS(ARCADEHUB_SOUND_ID) Count };

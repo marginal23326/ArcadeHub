@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_set>
 
 #include "games/block_stack/block_stack_game.h"
 #include "games/echo_runner/echo_runner_game.h"
@@ -149,52 +150,108 @@ static void testBlockStack() {
     CHECK(game.blocks().back().depth < BlockStackGame::kSize);
 }
 
-// A player who always launches at the best moment must never be stranded.
+// A player who trusts the flight preview must be able to climb a long way.
 static void testOrbitHopIsWinnable() {
-    for (uint32_t seed = 1; seed <= 200; ++seed) {
+    for (uint32_t seed = 1; seed <= 100; ++seed) {
         Rng rng(seed);
         OrbitHopGame game;
         game.reset(rng);
-        bool died = false;
-        for (int frame = 0; frame < 60 * 600 && !died && game.current() < 80; ++frame) {
-            if (!game.flying() && game.aimError() < 0.05f) game.launch();
-            died = game.update(1.0f / 60.0f, rng).died;
+        float waited = 0.0f;
+        for (int frame = 0; frame < 60 * 400 && !game.dead() && game.height() < 60; ++frame) {
+            if (!game.flying() && !game.riding()) {
+                waited += 1.0f / 60.0f;
+                const auto shot = game.aim();
+                if (shot.hit && shot.level > game.current() && (shot.perfect || waited > 1.0f)) {
+                    OrbitEvents events;
+                    game.launch(events);
+                    waited = 0.0f;
+                } else if (waited > 3.0f) {
+                    game.reverse();
+                    waited = 1.0f;
+                }
+            }
+            for (int i = 0; i < 2; ++i) game.update(1.0f / 120.0f, rng);
         }
-        if (died || game.current() < 80) {
-            std::printf("orbit seed %u stopped at planet %d\n", seed, game.current());
+        if (game.height() < 60) {
+            std::printf("orbit seed %u stopped at planet %d\n", seed, game.height());
             ++failures;
         }
     }
 }
 
-// A player who shifts and jumps in time must be able to run indefinitely.
+// Depth-first search over Echo Runner's inputs: is there a way through the next
+// `frames` decisions of 1/30 s each without being touched?
+struct EchoSearch {
+    std::unordered_set<uint64_t> seen;
+
+    bool run(const EchoRunnerGame& game, const Rng& rng, int frame, int frames, bool held, int* first) {
+        if (frame >= frames) return true;
+        const uint64_t key = static_cast<uint64_t>(frame) << 32 |
+                             static_cast<uint64_t>(static_cast<int>(game.lift() + 300.0f) / 6) << 20 |
+                             static_cast<uint64_t>(static_cast<int>(game.velocity() + 4000.0f) / 120) << 8 |
+                             game.echo() << 2 | game.sliding() << 1 | held;
+        if (!seen.insert(key).second) return false;
+        for (int choice = 0; choice < 6; ++choice) {
+            EchoRunnerGame next = game;
+            Rng future = rng;
+            const bool hold = choice / 2 == 2;
+            next.setEcho((choice & 1) ^ game.echo());
+            if (choice / 2 == 1) next.jump();
+            next.setSlide(hold);
+            bool hit = false;
+            for (int i = 0; i < 4 && !hit; ++i) {
+                const EchoEvents events = next.update(1.0f / 120.0f, future);
+                hit = events.has(EchoEvent::Type::Crashed) || events.has(EchoEvent::Type::ShieldBroke);
+            }
+            if (!hit && run(next, future, frame + 1, frames, hold, nullptr)) {
+                if (first) *first = choice;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// Every pattern can be passed at any speed, colouring and starting world.
+static void testEchoPatternsArePassable() {
+    for (int id = 0; id < EchoRunnerGame::chunkCount(); ++id) {
+        for (const float seconds : {0.0f, 50.0f, 110.0f}) {
+            for (int variant = 0; variant < 4; ++variant) {
+                EchoRunnerGame game;
+                game.debugStart(seconds);
+                game.setEcho(variant & 2);
+                const float span = game.spawnChunk(id, variant & 1,
+                                                   EchoRunnerGame::kRunnerX + game.speed() * 0.6f);
+                EchoSearch search;
+                if (!search.run(game, Rng(1), 0, static_cast<int>((span + 1.8f) * 30.0f), false, nullptr)) {
+                    std::printf("echo pattern %d impassable at %.0f s, variant %d\n", id, seconds, variant);
+                    ++failures;
+                }
+            }
+        }
+    }
+}
+
+// Patterns stay passable one after another, looking only a second ahead.
 static void testEchoRunnerIsWinnable() {
-    for (uint32_t seed = 1; seed <= 100; ++seed) {
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
         Rng rng(seed);
         EchoRunnerGame game;
         game.reset();
-        bool crashed = false;
-        for (int frame = 0; frame < 120 * 180 && !crashed; ++frame) {
-            const EchoObstacle* ahead = nullptr;
-            for (int i = 0; i < EchoRunnerGame::kMaxObstacles; ++i) {
-                const EchoObstacle& o = game.obstacles()[i];
-                if (!o.active || o.kind == EchoObstacle::Kind::Shard) continue;
-                if (o.x + o.width < EchoRunnerGame::kRunnerX) continue;
-                if (!ahead || o.x < ahead->x) ahead = &o;
+        bool held = false;
+        for (int frame = 0; frame < 30 * 200; ++frame) {
+            EchoSearch search;
+            int choice = 0;
+            if (!search.run(game, rng, 0, 34, held, &choice)) {
+                std::printf("echo seed %u stuck at %d m\n", seed, game.metres());
+                ++failures;
+                break;
             }
-            if (ahead) {
-                const float distance = ahead->x - EchoRunnerGame::kRunnerX;
-                if (ahead->kind == EchoObstacle::Kind::Wall) {
-                    if (distance < 200.0f) game.setEcho(!ahead->echo);
-                } else if (distance < game.speed() * 0.22f && !game.airborne()) {
-                    game.jump();
-                }
-            }
-            crashed = game.update(1.0f / 120.0f, rng).crashed;
-        }
-        if (crashed) {
-            std::printf("echo seed %u crashed at score %d\n", seed, game.score());
-            ++failures;
+            held = choice / 2 == 2;
+            game.setEcho((choice & 1) ^ game.echo());
+            if (choice / 2 == 1) game.jump();
+            game.setSlide(held);
+            for (int i = 0; i < 4; ++i) game.update(1.0f / 120.0f, rng);
         }
     }
 }
@@ -339,6 +396,7 @@ int main() {
     testBotPlaysWalledMaps();
     testBlockStack();
     testOrbitHopIsWinnable();
+    testEchoPatternsArePassable();
     testEchoRunnerIsWinnable();
     testJellyJarSpam();
     testJellyJarRules();

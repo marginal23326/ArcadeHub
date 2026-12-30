@@ -4,8 +4,10 @@
 #include <iterator>
 
 #include "games/block_stack/iso_block.h"
+#include "games/echo_runner/echo_runner_art.h"
 #include "games/emberdeep/ember_art.h"
 #include "games/jelly_jar/jelly_art.h"
+#include "games/orbit_hop/orbit_hop_art.h"
 #include "ui/widgets.h"
 
 namespace {
@@ -84,30 +86,87 @@ void drawStackArt(Renderer& r, float time) {
                  hsv(55.0f, 0.68f, 1.0f));
 }
 
+// Fills the card's art panel with a game's sky, keeping its rounded corners.
+void drawSky(Renderer& r, Color top, Color bottom) {
+    const Rect panel{-354.0f, -164.0f, 708.0f, 328.0f};
+    r.roundRect(panel, 25.0f, top);
+    r.roundRect({panel.x, panel.bottom() - 64.0f, panel.w, 64.0f}, 25.0f, bottom);
+    r.verticalGradient({panel.x, -100.0f, panel.w, panel.bottom() - 25.0f + 100.0f}, top, bottom);
+}
+
 void drawEchoArt(Renderer& r, float time) {
-    r.translate(0.0f, -50.0f);  // keeps the reflection inside the art panel
-    r.rect({-170, 70, 340, 4}, theme::kEchoRunner);
-    const float lift = std::max(0.0f, std::sin(time * 3.2f)) * 46.0f;
-    r.roundRect({-110, 12 - lift, 58, 58}, 14, theme::kText);
-    r.roundRect({-110, 82 + lift, 58, 58}, 14, theme::kEchoRunner.alpha(0.25f));
-    r.roundRect({0, -80, 34, 150}, 8, theme::kEchoRunner.alpha(0.18f));
-    r.roundRectOutline({0, -80, 34, 150}, 8, 4, theme::kEchoRunner);
-    r.roundRect({100, -80, 34, 150}, 8, theme::kText);
+    constexpr float floor = 96.0f;
+    // Neon Harbor: its sunset, skyline and track.
+    drawSky(r, rgb(0x120F36), rgb(0x6B2F73));
+    constexpr float sun = 124.0f;
+    r.glow({30.0f, 30.0f}, 160.0f, rgb(0xFF8A5C).alpha(0.3f));
+    for (int i = 0; i < 16; ++i) {
+        const float y = 30.0f - sun + i * 12.0f;
+        const float dy = y + 6.0f - 30.0f;
+        if (y >= floor || std::fabs(dy) >= sun) continue;
+        const float half = std::sqrt(sun * sun - dy * dy);
+        r.rect({30.0f - half, y, half * 2.0f, 12.5f - std::max(0.0f, (i - 7) * 0.8f)},
+               mix(rgb(0xFFE38A), rgb(0xFF3D81), i / 15.0f));
+    }
+    constexpr float heights[] = {92, 54, 70, 30, 46, 26, 60, 40, 84, 58};
+    for (int i = 0; i < 10; ++i) {
+        const float x = -320.0f + i * 65.0f;
+        r.rect({x, floor - heights[i], 52.0f, heights[i]}, rgb(0x1C1440));
+        r.rect({x + 14.0f, floor - heights[i] + 12.0f, 12.0f, 6.0f}, rgb(0xFF8A5C).alpha(0.6f));
+    }
+    r.rect({-354, floor, 708, 30}, rgb(0x170F33));
+    r.roundRect({-354, floor + 16.0f, 708, 52}, 25.0f, rgb(0x170F33));
+    r.rect({-300, floor, 600, 4}, echoart::kReal);
+
+    // One wall of each world: the near one is solid, the far one is not.
+    r.light({87, 16}, 60, 120, echoart::kEcho.alpha(0.3f));
+    r.roundRect({70, floor - 170, 34, 170}, 8, echoart::kEcho);
+    for (int i = 0; i < 3; ++i) r.rect({76, floor - 150.0f + i * 52.0f, 22, 6}, theme::kText.alpha(0.5f));
+    r.roundRect({190, floor - 170, 34, 170}, 8, echoart::kReal.alpha(0.1f));
+    r.roundRectOutline({190, floor - 170, 34, 170}, 8, 4, echoart::kReal.alpha(0.7f));
+
+    const float lift = std::max(0.0f, std::sin(time * 3.2f)) * 40.0f;
+    const echoart::Pose pose{-92.0f, floor - lift, time * 11.0f, 0.0f, lift > 4.0f, false};
+    r.push();
+    r.scale(1.25f, {pose.x + 36.0f, floor});
+    for (int i = 2; i >= 1; --i) {
+        echoart::Pose past = pose;
+        past.x -= i * 46.0f;
+        past.phase -= i * 0.9f;
+        echoart::afterimage(r, past, echoart::kEcho.alpha(0.36f - i * 0.11f));
+    }
+    echoart::runner(r, pose, 0, echoart::kReal, time, 1.0f);
+    r.pop();
 }
 
 void drawOrbitArt(Renderer& r, float time) {
-    const Vec2 a{-62, 72};
-    const Vec2 b{70, -64};
-    r.ring(a, 66, 3, theme::kStroke);
-    r.ring(b, 66, 3, theme::kOrbitHop.alpha(0.7f));
-    r.circle(a, 26, theme::kSurfaceHigh);
-    r.circle(b, 26, theme::kOrbitHop);
-    const Vec2 ship = a + fromAngle(time * 2.6f) * 66.0f;
-    for (int i = 5; i >= 1; --i) {
-        r.circle(a + fromAngle(time * 2.6f - i * 0.16f) * 66.0f, 11.0f - i * 1.4f,
-                 theme::kOrbitHop.alpha(0.6f - i * 0.09f));
+    // Low orbit: deep blue, a wash of nebula and a few stars.
+    drawSky(r, rgb(0x050A20), rgb(0x12315C));
+    r.light({-170, -20}, 170, 120, rgb(0x2D6CDF).alpha(0.22f));
+    r.light({180, 50}, 160, 100, rgb(0x35C7C7).alpha(0.18f));
+    constexpr Vec2 stars[] = {{-300, -110}, {-240, 40}, {-205, -60}, {-150, 118}, {-20, -125},
+                              {30, 96},     {96, 126},  {215, 90},   {262, -112}, {305, 20}};
+    for (const Vec2& star : stars) r.rect({star.x, star.y, 4, 4}, theme::kText.alpha(0.55f));
+    OrbitPlanet home;
+    home.seed = 7;
+    OrbitPlanet next;
+    next.type = OrbitPlanet::Type::Giant;
+    next.orbit = 112.0f;
+    next.seed = 3;
+    const Vec2 a{-108, 46};
+    const Vec2 b{112, -38};
+    orbitart::planet(r, home, a, orbitart::Focus::Current, time, 1.0f, 0.0f);
+    orbitart::planet(r, next, b, orbitart::Focus::Ahead, time, 1.0f, 0.0f);
+    for (int i = 0; i < 3; ++i) orbitart::mote(r, {-52.0f + i * 34.0f, -56.0f - i * 22.0f}, time + i);
+
+    const float angle = time * 2.6f;
+    Vec2 from = a + fromAngle(angle) * home.orbit;
+    for (int i = 1; i <= 7; ++i) {
+        const Vec2 to = a + fromAngle(angle - i * 0.13f) * home.orbit;
+        r.line(from, to, 15.0f - i * 1.8f, orbitart::trailColor(0, time).alpha(0.6f - i * 0.07f));
+        from = to;
     }
-    r.circle(ship, 12, theme::kText);
+    orbitart::ship(r, 0, a + fromAngle(angle) * home.orbit, fromAngle(angle + kPi * 0.5f), time, 1.5f);
 }
 
 void drawSnakeArt(Renderer& r, float time) {
