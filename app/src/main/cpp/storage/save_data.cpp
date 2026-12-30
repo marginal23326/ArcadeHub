@@ -67,6 +67,9 @@ void SaveData::flush() {
         ok = ok && std::fprintf(file, "%s=%d\n", key.c_str(), value) > 0;
     }
     ok = std::fclose(file) == 0 && ok;
+#ifdef _WIN32
+    std::remove(path_.c_str());  // Windows will not rename over a file
+#endif
     // Rename is atomic, so a power cut leaves either the old or the new file.
     if (ok && std::rename(temporary.c_str(), path_.c_str()) == 0) dirty_ = false;
 }

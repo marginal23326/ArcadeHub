@@ -45,6 +45,12 @@ set(ARCADEHUB_CORE_SOURCES
     games/snake/snake_screen.cpp
 )
 
+# On a PC, build the desktop host instead of the Android library.
+if(NOT ANDROID)
+    include(platform/desktop/desktop.cmake)
+    return()
+endif()
+
 add_library(arcadehub SHARED
     ${ARCADEHUB_CORE_SOURCES}
     platform/android/audio_output.cpp
