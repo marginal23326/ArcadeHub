@@ -3,7 +3,8 @@
 #include <cstdio>
 #include <iterator>
 
-#include "games/block_stack/iso_block.h"
+#include "games/block_stack/stack_art.h"
+#include "games/block_stack/stack_scenery.h"
 #include "games/echo_runner/echo_runner_art.h"
 #include "games/emberdeep/ember_art.h"
 #include "games/jelly_jar/jelly_art.h"
@@ -75,23 +76,103 @@ void drawEmberArt(Renderer& r, float time) {
     ember::drawFoe(r, foe, 1, time);
 }
 
-void drawStackArt(Renderer& r, float time) {
-    const Vec2 origin{0.0f, 20.0f};
-    drawIsoBlock(r, origin, 0, 0, -55, 160, 160, 55, theme::kSurfaceHigh);
-    for (int i = 0; i < 3; ++i) {
-        drawIsoBlock(r, origin, 0, 0, i * 30.0f, 150.0f - i * 8, 150.0f - i * 8, 30.0f,
-                     hsv(28.0f + i * 9, 0.68f, 1.0f));
-    }
-    drawIsoBlock(r, origin, std::sin(time * 1.8f) * 80.0f, 0, 90, 126, 126, 30,
-                 hsv(55.0f, 0.68f, 1.0f));
-}
-
 // Fills the card's art panel with a game's sky, keeping its rounded corners.
 void drawSky(Renderer& r, Color top, Color bottom) {
     const Rect panel{-354.0f, -164.0f, 708.0f, 328.0f};
     r.roundRect(panel, 25.0f, top);
     r.roundRect({panel.x, panel.bottom() - 64.0f, panel.w, 64.0f}, 25.0f, bottom);
     r.verticalGradient({panel.x, -100.0f, panel.w, panel.bottom() - 25.0f + 100.0f}, top, bottom);
+}
+
+void drawStackArt(Renderer& r, float time) {
+    // A bright morning on the building site: both ways to build, side by side.
+    const stack::Zone& day = stack::zone(1);
+    drawSky(r, day.skyTop, day.skyBottom);
+    r.light({-262, -96}, 92, 92, rgb(0xFFF4C4).alpha(0.45f));
+    r.circle({-262, -96}, 30, rgb(0xFFF4C4));
+
+    constexpr Vec2 clouds[] = {{-250, 8}, {44, -68}, {298, -22}};
+    for (int i = 0; i < 3; ++i) {
+        const Vec2 c = clouds[i] + Vec2{std::sin(time * 0.5f + i * 2.0f) * 14.0f, 0.0f};
+        r.ellipse(c, 52, 17, theme::kText.alpha(0.3f));
+        r.ellipse(c + Vec2{-12, -12}, 26, 18, theme::kText.alpha(0.3f));
+        r.ellipse(c + Vec2{20, -7}, 24, 14, theme::kText.alpha(0.3f));
+    }
+
+    // The town behind, and the ground.
+    constexpr float floor = 126.0f;
+    constexpr float heights[] = {66, 96, 52, 78, 40, 60, 34, 86, 54, 100, 70};
+    for (int i = 0; i < 11; ++i) {
+        const float x = -346.0f + i * 63.0f;
+        const float tall = heights[i];
+        r.rect({x, floor - tall, 54.0f, tall}, rgb(0x3F72B0));
+        for (float y = floor - tall + 12.0f; y < floor - 12.0f; y += 24.0f) {
+            r.rect({x + 12.0f, y, 9.0f, 9.0f}, day.window.alpha(0.55f));
+            r.rect({x + 33.0f, y, 9.0f, 9.0f}, day.window.alpha(0.3f));
+        }
+    }
+    r.rect({-354, floor, 708, 14}, rgb(0x2C4C7E));
+    r.roundRect({-354, floor, 708, 38}, 25.0f, rgb(0x2C4C7E));
+    r.rect({-354, floor, 708, 5}, rgb(0xFFD24A));
+
+    // The tower, with a golden floor sliding over it.
+    const Vec2 origin{-96.0f, 72.0f};
+    constexpr float side = 132.0f, story = 32.0f;
+    stack::Look look;
+    look.grade = Grade::Perfect;  // every window lit
+    look.time = time;
+    for (int i = 0; i < 4; ++i) {
+        look.index = i + 1;
+        stack::drawIsoFloor(r, origin, 0, 0, i * story, side, side, story, look);
+    }
+    look.index = 5;
+    look.special = Special::Gold;
+    look.grade = Grade::None;
+    stack::drawIsoFloor(r, origin, std::sin(time * 1.8f) * 96.0f, 0, 4 * story + 4.0f, side, side, story,
+                        look);
+
+    // The crane: its jib, and a floor swinging over a second tower.
+    constexpr float jib = -134.0f, mast = 190.0f, width = 112.0f, tall = 44.0f;
+    const Color steel = rgb(0xF2B233);
+    for (float x = 40.0f; x < 330.0f; x += 36.0f) {
+        r.line({x, jib + 16.0f}, {x + 18.0f, jib}, 4.0f, shade(steel, 0.8f));
+        r.line({x + 18.0f, jib}, {x + 36.0f, jib + 16.0f}, 4.0f, shade(steel, 0.8f));
+    }
+    r.rect({36, jib - 3.0f, 318, 6}, steel);
+    r.rect({36, jib + 14.0f, 318, 6}, steel);
+    r.roundRect({mast - 22.0f, jib + 16.0f, 44, 16}, 5.0f, rgb(0x2B2F45));
+
+    look.special = Special::None;
+    look.grade = Grade::Perfect;
+    for (int i = 0; i < 2; ++i) {
+        look.index = i + 2;
+        stack::drawFrontFloor(r, {mast, floor - tall * (i + 0.5f)}, width, tall, 0.0f, look);
+    }
+
+    const float swing = std::sin(time * 2.2f + 0.9f) * 0.36f;
+    const Vec2 hook{mast, jib + 28.0f};
+    const Vec2 down{std::sin(swing), std::cos(swing)};
+    const Vec2 load = hook + down * 78.0f;
+    const Vec2 along{down.y, -down.x};
+    const Vec2 eye = hook + down * 30.0f;
+    r.line(hook, eye, 4.0f, rgb(0x1C1A2C));
+    r.line(eye, load - down * (tall * 0.5f) - along * (width * 0.4f), 3.0f, rgb(0x1C1A2C));
+    r.line(eye, load - down * (tall * 0.5f) + along * (width * 0.4f), 3.0f, rgb(0x1C1A2C));
+    r.circle(eye, 8.0f, rgb(0xE5484D));
+    look.index = 5;
+    look.grade = Grade::None;
+    stack::drawFrontFloor(r, load, width, tall, -swing, look);
+
+    // New neighbours floating in.
+    constexpr Vec2 homes[] = {{94, 60}, {310, 34}};
+    const Color balloons[] = {rgb(0xFF6B8B), rgb(0x8CF08A)};
+    for (int i = 0; i < 2; ++i) {
+        const Vec2 p = homes[i] + Vec2{0.0f, std::sin(time * 2.0f + i * 3.0f) * 8.0f};
+        r.line(p + Vec2{0, 14}, p + Vec2{0, 36}, 2.0f, theme::kText);
+        r.ellipse(p, 13, 16, balloons[i]);
+        r.circle(p + Vec2{0, 40}, 6.0f, rgb(0xFFD9B8));
+        r.roundRect({p.x - 6.0f, p.y + 45.0f, 12, 13}, 4.0f, shade(balloons[i], 0.6f));
+    }
 }
 
 void drawEchoArt(Renderer& r, float time) {

@@ -6,6 +6,7 @@
 //       app/src/main/cpp/games/snake/ai/*.cpp app/src/main/cpp/storage/save_data.cpp
 //       -o logic_tests && ./logic_tests
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_set>
@@ -133,21 +134,105 @@ static void testBotPlaysWalledMaps() {
     }
 }
 
+// Runs the game until the moving floor is `aim` from the one below.
+static void alignBlockStack(BlockStackGame& game, Rng& rng, float aim) {
+    for (int i = 0; i < 200000; ++i) {
+        const StackBlock m = game.movingBlock();
+        const StackBlock& below = game.blocks().back();
+        const bool x = game.movingAlongX();
+        const float offset = (x ? m.x - below.x : m.z - below.z) - game.quake();
+        const float full = x ? below.width : below.depth;
+        if (std::fabs(offset - aim) < 3.0f && (x ? m.width : m.depth) >= full * 0.9f) return;
+        game.update(0.001f, rng);
+    }
+}
+
+// Releases the crane's floor when it would land `aim` from the one below, and
+// waits for it to arrive.
+static DropOutcome dropCraneFloor(BlockStackGame& game, Rng& rng, float aim) {
+    for (int i = 0; i < 200000; ++i) {
+        const float top = game.floors().empty() ? 0.0f : game.topX() + game.sway(game.height() - 1);
+        if (std::fabs(game.landingX() - top - aim) < 3.0f) break;
+        game.update(0.001f, rng);
+    }
+    game.drop(rng);
+    DropOutcome out;
+    for (int i = 0; i < 1000 && out.grade == Grade::None; ++i) out = game.update(1.0f / 120.0f, rng);
+    return out;
+}
+
 static void testBlockStack() {
     Rng rng(1);
     BlockStackGame game;
-    game.reset(StackMode::Classic, rng);
+    game.reset(StackMode::Tower, rng);
     // The block starts fully to one side of the tower, so an instant drop misses.
-    CHECK(game.drop(rng).result == DropResult::Missed);
+    CHECK(game.drop(rng).grade == Grade::Miss);
+    CHECK(game.over());
 
-    game.reset(StackMode::Classic, rng);
-    while (game.movingBlock().x < 0.0f) game.update(0.001f);
-    CHECK(game.drop(rng).result == DropResult::Perfect);
+    game.reset(StackMode::Tower, rng);
+    alignBlockStack(game, rng, 0.0f);
+    CHECK(game.drop(rng).grade == Grade::Perfect);
     CHECK(game.blocks().back().width == BlockStackGame::kSize);
 
-    while (game.movingBlock().z < -60.0f) game.update(0.001f);
-    CHECK(game.drop(rng).result == DropResult::Trimmed);
+    alignBlockStack(game, rng, -60.0f);
+    const DropOutcome trimmed = game.drop(rng);
+    CHECK(trimmed.grade == Grade::Good);
+    CHECK(trimmed.hasOffcut);
     CHECK(game.blocks().back().depth < BlockStackGame::kSize);
+
+    // Every tenth floor opens a zone, and the run waits for a blueprint.
+    for (int i = 0; i < 40 && !game.choosing(); ++i) {
+        alignBlockStack(game, rng, 0.0f);
+        game.drop(rng);
+    }
+    CHECK(game.zone() == 1);
+    CHECK(game.height() == BlockStackGame::kZoneFloors);
+    CHECK(game.choosing());
+    CHECK(game.drop(rng).grade == Grade::None);
+    game.choosePerk(0, rng);
+    CHECK(!game.choosing());
+
+    // A safety net takes one miss.
+    game.reset(StackMode::Tower, rng);
+    while (game.perk(Blueprint::SafetyNet) == 0) {
+        for (int i = 0; i < 40 && !game.choosing(); ++i) {
+            alignBlockStack(game, rng, 0.0f);
+            game.drop(rng);
+        }
+        CHECK(game.choosing() && game.zone() < 40);
+        if (!game.choosing() || game.zone() >= 40) return;
+        int pick = 0;
+        for (int i = 0; i < 3; ++i) {
+            if (game.offers()[i] == Blueprint::SafetyNet) pick = i;
+        }
+        game.choosePerk(pick, rng);
+    }
+    alignBlockStack(game, rng, 0.0f);
+    game.drop(rng);
+    while (std::fabs(game.movingAlongX() ? game.movingBlock().x - game.blocks().back().x
+                                         : game.movingBlock().z - game.blocks().back().z) < 370.0f) {
+        game.update(0.001f, rng);
+    }
+    const int standing = game.height();
+    CHECK(game.drop(rng).saved);
+    CHECK(!game.over());
+    CHECK(game.height() == standing);
+
+    // The crane: a centred floor is perfect, a wild one costs a life.
+    game.reset(StackMode::Crane, rng);
+    CHECK(dropCraneFloor(game, rng, 0.0f).grade == Grade::Perfect);
+    const DropOutcome wild = dropCraneFloor(game, rng, 145.0f);
+    CHECK(wild.grade == Grade::Miss);
+    CHECK(game.lives() == BlockStackGame::kStartLives - 1);
+    CHECK(game.height() == 1);
+
+    // Leaning one way for long enough sheds floors.
+    game.reset(StackMode::Crane, rng);
+    dropCraneFloor(game, rng, 0.0f);
+    bool collapsed = false;
+    for (int i = 0; i < 9 && !collapsed; ++i) collapsed = dropCraneFloor(game, rng, 90.0f).collapsed > 0;
+    CHECK(collapsed);
+    CHECK(std::fabs(game.lean()) < 1.0f);
 }
 
 // A player who trusts the flight preview must be able to climb a long way.

@@ -20,6 +20,9 @@ set(ARCADEHUB_CORE_SOURCES
     games/jelly_jar/jelly_jar_screen.cpp
     games/block_stack/block_stack_game.cpp
     games/block_stack/block_stack_screen.cpp
+    games/block_stack/stack_art.cpp
+    games/block_stack/stack_icons.cpp
+    games/block_stack/stack_scenery.cpp
     games/echo_runner/echo_runner_art.cpp
     games/echo_runner/echo_runner_game.cpp
     games/echo_runner/echo_runner_screen.cpp
