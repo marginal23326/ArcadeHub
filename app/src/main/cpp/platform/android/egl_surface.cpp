@@ -2,9 +2,38 @@
 
 #include <android/log.h>
 
+#include <vector>
+
 namespace {
 void logError(const char* what) {
     __android_log_print(ANDROID_LOG_ERROR, "ArcadeHub", "%s failed: 0x%x", what, eglGetError());
+}
+
+// The same colour format as `base`, plus a depth buffer for the renderer's opaque
+// pass. Returns `base` if there is none; the renderer then draws without it.
+EGLConfig withDepthBuffer(EGLDisplay display, EGLConfig base) {
+    const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+                                 EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
+                                 EGL_DEPTH_SIZE,      16,
+                                 EGL_NONE};
+    EGLint count = 0;
+    if (!eglChooseConfig(display, attributes, nullptr, 0, &count) || count <= 0) return base;
+    std::vector<EGLConfig> configs(static_cast<size_t>(count));
+    if (!eglChooseConfig(display, attributes, configs.data(), count, &count)) return base;
+
+    const EGLint same[] = {EGL_RED_SIZE,       EGL_GREEN_SIZE, EGL_BLUE_SIZE, EGL_ALPHA_SIZE,
+                           EGL_SAMPLE_BUFFERS, EGL_CONFIG_CAVEAT};
+    for (EGLint i = 0; i < count; ++i) {
+        bool match = true;
+        for (const EGLint key : same) {
+            EGLint wanted = 0, found = 0;
+            eglGetConfigAttrib(display, base, key, &wanted);
+            eglGetConfigAttrib(display, configs[i], key, &found);
+            match = match && wanted == found;
+        }
+        if (match) return configs[i];
+    }
+    return base;
 }
 }  // namespace
 
@@ -28,6 +57,7 @@ bool EglSurfaceHolder::attach(ANativeWindow* window, bool* newContext) {
             logError("eglChooseConfig");
             return false;
         }
+        config_ = withDepthBuffer(display_, config_);
     }
     if (context_ == EGL_NO_CONTEXT) {
         const EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};

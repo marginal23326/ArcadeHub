@@ -20,6 +20,7 @@
     X(PFNGLBINDATTRIBLOCATIONPROC, glBindAttribLocation)          \
     X(PFNGLBINDBUFFERPROC, glBindBuffer)                          \
     X(PFNGLBUFFERDATAPROC, glBufferData)                          \
+    X(PFNGLBUFFERSUBDATAPROC, glBufferSubData)                    \
     X(PFNGLCOMPILESHADERPROC, glCompileShader)                    \
     X(PFNGLCREATEPROGRAMPROC, glCreateProgram)                    \
     X(PFNGLCREATESHADERPROC, glCreateShader)                      \
@@ -49,6 +50,7 @@ bool loadGlFunctions();
 #define glBindAttribLocation arcade_glBindAttribLocation
 #define glBindBuffer arcade_glBindBuffer
 #define glBufferData arcade_glBufferData
+#define glBufferSubData arcade_glBufferSubData
 #define glCompileShader arcade_glCompileShader
 #define glCreateProgram arcade_glCreateProgram
 #define glCreateShader arcade_glCreateShader

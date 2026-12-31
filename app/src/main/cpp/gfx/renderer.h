@@ -3,8 +3,8 @@
 #include <GLES2/gl2.h>
 
 #include <cstdint>
+#include <memory>
 #include <string_view>
-#include <vector>
 
 #include "core/color.h"
 #include "core/math.h"
@@ -26,10 +26,17 @@ enum class Align { Left, Center, Right };
 // letterboxed into the framebuffer. Shapes are anti-aliased by a one pixel
 // alpha fringe in the geometry, so the fragment shader stays a single texture
 // fetch and a multiply.
+//
+// Where the surface has a depth buffer, the opaque parts of a frame are drawn
+// first, front to back and unblended, and the rest follows in painting order
+// with the depth test on. The picture is the same as painting back to front, but
+// the GPU skips every pixel that something opaque will cover.
 class Renderer {
 public:
     static constexpr float kWidth = 1920.0f;
     static constexpr float kHeight = 1080.0f;
+
+    Renderer();
 
     Font& font() { return font_; }
 
@@ -79,47 +86,67 @@ public:
 
 private:
     struct Vertex {
-        float x, y;
-        uint16_t u, v;
-        uint8_t r, g, b, a;
+        float x, y, z;
+        uint32_t uv;    // u in the low half
+        uint32_t rgba;  // premultiplied, red in the low byte
     };
     struct State {
         float scale, x, y, opacity;
     };
 
     static constexpr int kMaxVertices = 65535;
+    // No shape needs more than four and a half indices for each of its vertices.
+    static constexpr int kMaxIndices = kMaxVertices * 5;
     static constexpr int kMaxPoints = 160;
     static constexpr int kStackDepth = 8;
+    static constexpr int kMaxLayers = 32000;  // as many as a 16-bit depth buffer tells apart
 
     Vec2 toDevice(Vec2 p) const { return {p.x * state_.scale + state_.x, p.y * state_.scale + state_.y}; }
     void reserve(int vertices);
-    int emit(Vec2 p, Color color);  // solid vertex, device space
-    void triangle(int a, int b, int c);
-    void quadIndices(int a, int b, int c, int d);
+    // True if a shape of this (premultiplied) alpha goes into the opaque pass.
+    // Call after reserve() and before writing its vertices.
+    bool openShape(int alpha);
+    void triangle(bool opaque, int a, int b, int c);
+    void quadIndices(bool opaque, int a, int b, int c, int d);
+    void fillIndices(bool opaque, int base, int count);
     void fillDevice(const Vec2* points, int count, Color color);
+    // A fill whose outward miters are already known: vertex i is points[i] -+ miters[i].
+    void fillMitred(const Vec2* points, const Vec2* miters, int count, Color color);
     void strokeDevice(const Vec2* points, const Vec2* normals, int count, bool closed,
                       float halfWidth, Color color);
     int cornerSegments(float deviceRadius) const;
     int contour(const Rect& r, float radius, Vec2* points, Vec2* normals) const;
+    // Half sizes of the shape are in design units. `soft` marks the radial glow.
     void sprite(const AtlasSprite& s, Vec2 center, float halfX, float halfY, float angle,
-                Color color);  // half sizes of the shape, design units
+                uint32_t rgba, bool soft);
     void flush();
 
     Font font_;
-    std::vector<Vertex> vertices_;
-    std::vector<uint16_t> indices_;
+    std::unique_ptr<Vertex[]> vertices_;
+    // Blended triangles fill this from the front in painting order, opaque ones
+    // from the back, so that those are read front to back.
+    std::unique_ptr<uint16_t[]> indices_;
+    int vertexCount_ = 0;
+    int blendEnd_ = 0;
+    int opaqueBegin_ = kMaxIndices;
 
     State state_{1.0f, 0.0f, 0.0f, 1.0f};
     State stack_[kStackDepth];
     int depth_ = 0;
+
+    // Painting order as depth. A new layer starts when something opaque follows
+    // something blended.
+    int layer_ = 0;
+    float z_ = 0.0f;
+    bool layerUsed_ = false;
+    bool useDepth_ = false;
 
     GLuint program_ = 0;
     GLuint texture_ = 0;
     GLuint vertexBuffer_ = 0;
     GLuint indexBuffer_ = 0;
     GLint scaleUniform_ = -1;
-    uint16_t whiteU_ = 0;
-    uint16_t whiteV_ = 0;
+    uint32_t whiteUv_ = 0;
     int framebufferWidth_ = 1;
     int framebufferHeight_ = 1;
 };

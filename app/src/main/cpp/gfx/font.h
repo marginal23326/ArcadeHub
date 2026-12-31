@@ -18,6 +18,7 @@ struct FontFace {
     float pixelSize = 0.0f;
     float capHeight = 0.0f;
     std::vector<Glyph> glyphs;  // sorted by codepoint
+    uint16_t ascii[128] = {};   // index into glyphs plus one, 0 if absent
 
     const Glyph* find(uint32_t codepoint) const;
 };

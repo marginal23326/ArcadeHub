@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 #include "core/math.h"
 
@@ -29,6 +30,7 @@ struct Reader {
 }  // namespace
 
 const Glyph* FontFace::find(uint32_t codepoint) const {
+    if (codepoint < 128) return ascii[codepoint] ? &glyphs[ascii[codepoint] - 1] : nullptr;
     const auto it = std::lower_bound(
         glyphs.begin(), glyphs.end(), codepoint,
         [](const Glyph& g, uint32_t cp) { return g.codepoint < cp; });
@@ -59,6 +61,11 @@ bool Font::parse(const std::vector<uint8_t>& data) {
             g.bearingX = in.read<int16_t>();
             g.bearingY = in.read<int16_t>();
             g.advance = in.read<float>();
+        }
+        std::fill(std::begin(face.ascii), std::end(face.ascii), uint16_t{0});
+        for (int i = 0; i < glyphCount; ++i) {
+            const uint32_t cp = face.glyphs[i].codepoint;
+            if (cp < 128) face.ascii[cp] = static_cast<uint16_t>(i + 1);
         }
     }
 
