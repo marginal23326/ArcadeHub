@@ -57,6 +57,12 @@ void SaveData::set(const std::string& key, int value) {
     dirty_ = true;
 }
 
+bool SaveData::raise(const std::string& key, int value) {
+    if (value <= get(key)) return false;
+    set(key, value);
+    return true;
+}
+
 void SaveData::flush() {
     if (!dirty_ || path_.empty()) return;
     const std::string temporary = path_ + ".tmp";

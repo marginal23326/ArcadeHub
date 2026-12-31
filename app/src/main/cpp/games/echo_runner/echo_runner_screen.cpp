@@ -8,7 +8,6 @@
 namespace {
 
 constexpr float kDemoShift = 700.0f;  // the demo runs clear of the title card
-constexpr Color kWhite = rgb(0xFFFFFF);
 
 using Game = EchoRunnerGame;
 using Kind = EchoObstacle::Kind;
@@ -17,6 +16,7 @@ using echoart::kEcho;
 using echoart::kReal;
 using echoart::kSolid;
 using echoart::worldColor;
+using theme::kWhite;
 
 enum Stat { kMetres, kShards, kCloses, kZone, kJumps, kMult, kOverdrives, kSmashes, kScore, kPowers, kStats };
 
@@ -44,7 +44,26 @@ constexpr Goal kGoals[] = {
     {kScore, 15000, "Score 15,000"},
 };
 
-constexpr int kUnlockAt[echoart::kSkins] = {0, 3, 6, 10, 15};  // missions completed
+constexpr MissionScreen::Style kStyle{
+    "Two worlds. Stay in the right one.",
+    "ECHO_GOALS",
+    "ECHO_SKIN",
+    "Runner",
+    echoart::skinName,
+    "Every runner unlocked",
+    190.0f,  // skin name, right of the preview
+    "ECHO_FARTHEST",
+    "FARTHEST",
+    " m",
+    "Run again",
+    700.0f,  // results width
+    kSolid,  // banner: colour, height, seconds
+    300.0f,
+    2.4f,
+    0.8f,   // zone cross-fade rate
+    0.25f,  // music while paused
+};
+static_assert(echoart::kSkins == MissionScreen::kSkins);
 
 void pill(Renderer& r, const char* text, float x, float y, Color color) {
     const float width = r.textWidth(TextStyle::Caption, text) + 40.0f;
@@ -58,27 +77,16 @@ void pill(Renderer& r, const char* text, float x, float y, Color color) {
 }  // namespace
 
 EchoRunnerScreen::EchoRunnerScreen(App& app)
-    : GameScreen(app, "Echo Runner", theme::kEchoRunner),
-      goals_(kGoals, static_cast<int>(std::size(kGoals)), "ECHO_GOALS") {
+    : MissionScreen(app, "Echo Runner", theme::kEchoRunner, kStyle, kGoals, static_cast<int>(std::size(kGoals))) {
     showReady();
-}
-
-EchoRunnerScreen::~EchoRunnerScreen() { app_.mixer().music(Music::Count); }
-
-int EchoRunnerScreen::skin() const {
-    return std::max(0, std::min(app_.save().get("ECHO_SKIN"), echoart::kSkins - 1));
 }
 
 void EchoRunnerScreen::start() {
     app_.mixer().stop(Sfx::EchoShatter);
     app_.mixer().stop(Sfx::EchoFall);
     game_.reset();
-    fx_.clear();
-    shake_ = flash_ = blend_ = 0.0f;
-    zone_ = zoneFrom_ = 0;
-    zoneFade_ = 1.0f;
-    banner_ = toastAge_ = 99.0f;
-    toast_ = nullptr;
+    resetEffects();
+    blend_ = 0.0f;
     wasEcho_ = false;
     for (echoart::Pose& p : history_) p = {Game::kRunnerX, Game::kGround, 0.0f, 0.0f, false, false};
 }
@@ -89,28 +97,6 @@ void EchoRunnerScreen::showReady() {
 }
 
 void EchoRunnerScreen::music(float level) { app_.mixer().music(Music::EchoNeon, level); }
-
-void EchoRunnerScreen::recordReach() {
-    if (game_.metres() > app_.save().get("ECHO_FARTHEST")) app_.save().set("ECHO_FARTHEST", game_.metres());
-}
-
-void EchoRunnerScreen::onPause() {
-    checkGoals(true);  // the run may be quit from here
-    recordReach();
-    music(0.25f);
-}
-
-void EchoRunnerScreen::readyKey(Key key) {
-    if (key != Key::Left && key != Key::Right) return;
-    const int done = goals_.completed(app_.save());
-    int next = skin();
-    for (int i = 0; i < echoart::kSkins; ++i) {
-        next = (next + (key == Key::Right ? 1 : echoart::kSkins - 1)) % echoart::kSkins;
-        if (done >= kUnlockAt[next]) break;
-    }
-    app_.mixer().play(next == skin() ? Sfx::Error : Sfx::Select);
-    app_.save().set("ECHO_SKIN", next);
-}
 
 void EchoRunnerScreen::playKey(Key key, bool down) {
     // OK shifts worlds while held; that is read in tick().
@@ -141,7 +127,7 @@ void EchoRunnerScreen::autopilot() {
             case Kind::Glitch:
                 if (away < speed * 0.3f && away < nearest) {
                     nearest = away;
-                    echo = o.finalWorld == 0 && o.kind == Kind::Glitch ? true : o.world == 0;
+                    echo = o.world == 0;  // a glitch has settled by now
                 }
                 break;
             case Kind::Bridge:
@@ -168,7 +154,7 @@ void EchoRunnerScreen::autopilot() {
 void EchoRunnerScreen::handle(const EchoEvents& events, bool demo) {
     Mixer& mixer = app_.mixer();
     Rng& rng = app_.rng();
-    char text[28];
+    char text[32];
     for (int i = 0; i < events.count; ++i) {
         const EchoEvent& e = events.list[i];
         const bool sound = !demo;
@@ -220,9 +206,7 @@ void EchoRunnerScreen::handle(const EchoEvents& events, bool demo) {
                 break;
             }
             case Type::Overdrive:
-                bannerTop_ = "BOTH WORLDS ARE YOURS";
-                bannerText_ = "OVERDRIVE";
-                banner_ = 0.0f;
+                showBanner("BOTH WORLDS ARE YOURS", "OVERDRIVE");
                 flash_ = 0.5f;
                 fx_.wave(e.at, kWhite, 30.0f, 700.0f, 0.6f, 24.0f);
                 if (sound) mixer.play(Sfx::EmberFlare);
@@ -231,13 +215,9 @@ void EchoRunnerScreen::handle(const EchoEvents& events, bool demo) {
                 if (sound) mixer.play(Sfx::Swoosh, 0.6f);
                 break;
             case Type::Zone:
-                zoneFrom_ = zone_;
-                zone_ = game_.zone();
-                zoneFade_ = 0.0f;
-                std::snprintf(bannerBuffer_, sizeof(bannerBuffer_), "ZONE %d  +%d", e.value + 1, 100 * std::min(e.value, 10));
-                bannerTop_ = bannerBuffer_;
-                bannerText_ = echoart::zoneName(zone_);
-                banner_ = 0.0f;
+                enterZone(game_.zone());
+                std::snprintf(text, sizeof(text), "ZONE %d  +%d", e.value + 1, 100 * std::min(e.value, 10));
+                showBanner(text, echoart::zoneName(zone_));
                 if (sound) mixer.play(Sfx::EmberRegion, 1.0f, 0.8f);
                 break;
             case Type::Crashed:
@@ -255,26 +235,11 @@ void EchoRunnerScreen::checkGoals(bool all) {
     const int stats[kStats] = {game_.metres(),  s.shards,       s.closes,  game_.zoneNumber() + 1,
                                s.jumps,         s.bestMult,     s.overdrives, s.smashes,
                                game_.score(),   s.powers};
-    if (!all && toastAge_ < ui::kToastSeconds) return;
-    const char* latest = nullptr;
-    while (const char* done = goals_.check(stats, app_.save())) {
-        latest = done;
-        if (!all) break;
-    }
-    if (!latest) return;
-    toast_ = latest;
-    toastAge_ = 0.0f;
-    app_.mixer().play(Sfx::EmberChoice);
+    award(stats, all);
 }
 
 void EchoRunnerScreen::tick(float dt) {
-    time_ += dt;
-    toastAge_ += dt;
-    banner_ += dt;
-    fx_.update(dt);
-    shake_ = std::max(0.0f, shake_ - dt);
-    flash_ = std::max(0.0f, flash_ - dt * 1.6f);
-    zoneFade_ = std::min(1.0f, zoneFade_ + dt * 0.8f);
+    tickEffects(dt);
     blend_ = approach(blend_, game_.echo() ? 1.0f : 0.0f, 18.0f, dt);
     if (phase_ == Phase::Over) {
         music(0.3f);
@@ -302,9 +267,7 @@ void EchoRunnerScreen::tick(float dt) {
         handle(events, demo);
         if (events.has(Type::Crashed)) {
             app_.mixer().play(game_.lift() < -20.0f ? Sfx::EchoFall : Sfx::EchoShatter);
-            checkGoals(true);
-            recordReach();
-            finishRun(false);  // the death sound stands in for the jingle
+            endRun();
             return;
         }
     }
@@ -414,9 +377,7 @@ void EchoRunnerScreen::drawWorld(Renderer& r) {
     const echoart::Scene scene{zone_, zoneFrom_, zoneFade_, blend_, game_.distance(), time_,
                                saturate(game_.overdrive())};
     r.push();
-    if (shake_ > 0.0f) {
-        r.translate(app_.rng().range(-32.0f, 32.0f) * shake_, app_.rng().range(-32.0f, 32.0f) * shake_);
-    }
+    shakeScreen(r, 32.0f, shake_);
     echoart::backdrop(r, scene);
     echoart::floor(r, scene, game_, shift);
 
@@ -494,7 +455,7 @@ void EchoRunnerScreen::drawHud(Renderer& r) {
         const Vec2 c{x, 162.0f};
         r.circle(c, 30.0f, rgb(0x0B0A18).alpha(0.7f));
         r.arc(c, 32.0f, 5.0f, -kPi * 0.5f, kTau * saturate(left / total), kSolid);
-        echoart::powerIcon(r, c, static_cast<int>(power), 16.0f, kWhite);
+        echoart::powerIcon(r, c, power, 16.0f, kWhite);
         x += 82.0f;
     };
     if (game_.shield()) chip(EchoObstacle::Power::Shield, 1.0f, 1.0f);
@@ -509,73 +470,20 @@ void EchoRunnerScreen::drawHud(Renderer& r) {
     r.roundRect({1648.0f, 206.0f, 200.0f * saturate(into), 8.0f}, 4.0f, accent_);
     r.text(TextStyle::Caption, echoart::zoneName(game_.zone()), 1848.0f, 240.0f, dim, Align::Right);
 
-    if (banner_ < 2.4f && phase_ == Phase::Playing) {
-        const float alpha = saturate(banner_ * 5.0f) * saturate((2.4f - banner_) * 3.0f);
-        const float slide = (1.0f - easeOutCubic(banner_ * 3.0f)) * 120.0f;
-        r.text(TextStyle::Caption, bannerTop_, 960.0f - slide, 300.0f, kSolid.alpha(alpha), Align::Center);
-        r.text(TextStyle::Title, bannerText_, 960.0f + slide, 356.0f, kWhite.alpha(alpha), Align::Center);
-    }
-    ui::goalToast(r, toast_, toastAge_, accent_);
+    drawBanners(r);
     if (phase_ == Phase::Playing && game_.metres() < 120) {
         ui::hints(r, Renderer::kWidth * 0.5f, 1030.0f,
                   {{"OK", "Hold to shift"}, {"^", "Jump"}, {"v", "Slide"}}, kWhite);
     }
 }
 
-void EchoRunnerScreen::drawReady(Renderer& r) {
-    const Rect card = drawTitleCard(r, "Two worlds. Stay in the right one.");
-    const float x = card.x + 56.0f;
-    drawBest(r, card, card.y + 298.0f);
-    char text[48];
-    std::snprintf(text, sizeof(text), "%d m", app_.save().get("ECHO_FARTHEST"));
-    ui::stat(r, "FARTHEST", text, x + 320.0f, card.y + 298.0f, Align::Left, theme::kText, TextStyle::Title);
-
-    goals_.draw(r, app_.save(), x, card.y + 436.0f, card.w - 112.0f, accent_);
-
-    // Choosing a runner, with the next one to unlock.
-    const int done = goals_.completed(app_.save());
-    const Rect box{x, card.y + 612.0f, card.w - 112.0f, 108.0f};
-    r.roundRect(box, 20.0f, theme::kSurfaceHigh);
+void EchoRunnerScreen::drawSkinPreview(Renderer& r, const Rect& box) {
     echoart::runner(r, {box.x + 70.0f, box.bottom() - 16.0f, time_ * 11.0f, 0.0f, false, false}, skin(),
                     mix(kReal, kEcho, 0.5f + 0.5f * std::sin(time_ * 1.5f)), time_, 1.0f);
-    r.text(TextStyle::Label, echoart::skinName(skin()), box.x + 190.0f, box.y + 38.0f, theme::kText);
-    int next = 0;
-    while (next < echoart::kSkins && done >= kUnlockAt[next]) ++next;
-    if (next < echoart::kSkins) {
-        std::snprintf(text, sizeof(text), "%s: %d more missions", echoart::skinName(next), kUnlockAt[next] - done);
-    } else {
-        std::snprintf(text, sizeof(text), "Every runner unlocked");
-    }
-    r.text(TextStyle::Caption, text, box.x + 190.0f, box.y + 78.0f, theme::kTextDim);
-    ui::chevron(r, {box.right() - 78.0f, box.cy()}, 18.0f, kPi, accent_);
-    ui::chevron(r, {box.right() - 36.0f, box.cy()}, 18.0f, 0.0f, accent_);
-
-    drawTitleFooter(r, card, "<>", "Runner");
 }
 
-void EchoRunnerScreen::drawOver(Renderer& r) {
-    // Let the wreck be seen before the card covers it.
-    if (phaseTime_ < 0.4f) return;
-    const Rect card = drawModal(r, 700.0f, 720.0f);
-    char text[48];
-    r.text(TextStyle::Heading, "Wiped Out", card.cx(), card.y + 92.0f, theme::kText, Align::Center);
-    const float count = easeOutCubic((phaseTime_ - 0.4f) * 1.6f);
-    std::snprintf(text, sizeof(text), "%d", static_cast<int>(game_.score() * count + 0.5f));
-    r.text(TextStyle::Display, text, card.cx(), card.y + 204.0f, accent_, Align::Center);
-    if (newBest_) {
-        r.text(TextStyle::Body, "NEW BEST", card.cx(), card.y + 300.0f, theme::kGold, Align::Center);
-    } else {
-        std::snprintf(text, sizeof(text), "Best %d", best());
-        r.text(TextStyle::Body, text, card.cx(), card.y + 300.0f, theme::kTextDim, Align::Center);
-    }
-    const float left = card.x + 80.0f, third = (card.w - 160.0f) / 3.0f;
-    std::snprintf(text, sizeof(text), "%d m", game_.metres());
-    ui::stat(r, "DISTANCE", text, left + third * 0.5f, card.y + 354.0f, Align::Center);
-    ui::stat(r, "SHARDS", game_.stats().shards, left + third * 1.5f, card.y + 354.0f, Align::Center);
-    ui::stat(r, "CLOSE", game_.stats().closes, left + third * 2.5f, card.y + 354.0f, Align::Center);
-    goals_.draw(r, app_.save(), left, card.y + 472.0f, card.w - 160.0f, accent_);
-    ui::goalToast(r, toast_, toastAge_, accent_);
-    if (phaseTime_ >= kRetryDelay) {
-        ui::hints(r, card.cx(), card.bottom() - 52.0f, {{"OK", "Run again"}, {"BACK", "Title"}});
-    }
+std::array<MissionScreen::Tally, 3> EchoRunnerScreen::tallies() const {
+    return {{{"DISTANCE", std::to_string(game_.metres()) + " m"},
+             {"SHARDS", std::to_string(game_.stats().shards)},
+             {"CLOSE", std::to_string(game_.stats().closes)}}};
 }

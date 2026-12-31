@@ -41,10 +41,18 @@ protected:
     int best() const { return app_.save().get(bestKey()); }
     void commitBest();
 
+    // Jolts whatever is drawn next by up to `reach * amount` on each axis.
+    void shakeScreen(Renderer& r, float reach, float amount);
+
     // Title screen: a card on the left (returned), the game's preview on the right.
     Rect drawTitleCard(Renderer& r, const char* tagline);
     void drawBest(Renderer& r, const Rect& card, float y);
     void drawTitleFooter(Renderer& r, const Rect& card, const char* arrows, const char* arrowLabel);
+
+    // Results card lines: the record `y` below its top, and, once a retry is
+    // accepted, the buttons `lift` above its bottom.
+    void drawRecordLine(Renderer& r, const Rect& card, float y);
+    void drawRetryHints(Renderer& r, const Rect& card, float lift, const char* retry = "Retry");
 
     // Centred card used by the pause and game-over states.
     Rect drawModal(Renderer& r, float width, float height, float centerX = Renderer::kWidth * 0.5f,
@@ -63,4 +71,5 @@ protected:
 private:
     void setPhase(Phase phase);
     void beginRun();
+    void showTitle();  // leaves a paused or finished run
 };

@@ -312,11 +312,11 @@ void OrbitHopGame::reverse() {
     if (!flying_ && !riding() && !dead_) spin_ = -spin_;
 }
 
-void OrbitHopGame::startRide(int levels, OrbitEvents& events) {
+void OrbitHopGame::startRide(int levels, OrbitEvent::Type cause, OrbitEvents& events) {
     ride_ = highest_ + levels;
     flying_ = false;
     velocity_ = {0.0f, -kRideSpeed};
-    events.add(Event::Hyper, ship_);
+    events.add(cause, ship_);
 }
 
 void OrbitHopGame::launch(OrbitEvents& events) {
@@ -325,7 +325,7 @@ void OrbitHopGame::launch(OrbitEvents& events) {
     if (meter_ >= 1.0f) {
         meter_ = 0.0f;
         ++stats_.hypers;
-        startRide(5, events);
+        startRide(5, Event::Hyper, events);
         return;
     }
     perfectLaunch_ = aim().perfect;
@@ -389,8 +389,7 @@ void OrbitHopGame::capture(int index, int slot, OrbitEvents& events) {
     if (zone() != before) events.add(Event::Zone, ship_);
     if (type == Type::Wormhole) {
         ++stats_.warps;
-        startRide(3, events);
-        events.list[events.count - 1].type = Event::Warp;
+        startRide(3, Event::Warp, events);
     }
 }
 

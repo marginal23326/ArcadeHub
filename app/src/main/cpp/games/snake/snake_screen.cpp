@@ -265,9 +265,7 @@ void SnakeScreen::drawWorld(Renderer& r) {
         return;
     }
     r.push();
-    if (shake_ > 0.0f) {
-        r.translate(app_.rng().range(-26.0f, 26.0f) * shake_, app_.rng().range(-26.0f, 26.0f) * shake_);
-    }
+    shakeScreen(r, 26.0f, shake_);
     if (phase_ == Phase::Over && historyCount_ > 1 && phaseTime_ > 1.2f) {
         // Loop the last few turns, holding briefly on the crash.
         const int turns = historyCount_ - 1;

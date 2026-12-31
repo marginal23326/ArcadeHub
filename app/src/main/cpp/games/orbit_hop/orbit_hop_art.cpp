@@ -1,4 +1,5 @@
 #include "games/orbit_hop/orbit_hop_art.h"
+#include "ui/theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +9,7 @@ namespace {
 
 constexpr float kW = Renderer::kWidth;
 constexpr float kH = Renderer::kHeight;
-constexpr Color kWhite = rgb(0xFFFFFF);
+using theme::kWhite;
 
 using Type = OrbitPlanet::Type;
 
@@ -111,8 +112,8 @@ void dwarf(Renderer& r, Vec2 c, float time) {
     for (int i = 0; i < 2; ++i) {
         const float a = time * 2.4f + i * kPi;
         const Vec2 tip = c + fromAngle(a) * 118.0f;
-        const Vec2 beam[3] = {c, tip + fromAngle(a + kPi * 0.5f) * 14.0f, tip - fromAngle(a + kPi * 0.5f) * 14.0f};
-        r.polygon(beam, 3, core.alpha(0.3f));
+        r.triangle(c, tip + fromAngle(a + kPi * 0.5f) * 14.0f, tip - fromAngle(a + kPi * 0.5f) * 14.0f,
+                   core.alpha(0.3f));
     }
     r.glow(c, 80.0f * pulse, rgb(0x5BA8FF).alpha(0.8f));
     r.circle(c, 22.0f * pulse, core);
@@ -151,8 +152,8 @@ void reverser(Renderer& r, Vec2 c, float time, float spin) {
         const Vec2 at = c + fromAngle(a) * 52.0f;
         const Vec2 ahead = fromAngle(a + kPi * 0.5f * spin);
         const Vec2 side = fromAngle(a);
-        const Vec2 arrow[3] = {at + ahead * 13.0f, at - ahead * 5.0f + side * 10.0f, at - ahead * 5.0f - side * 10.0f};
-        r.polygon(arrow, 3, rgb(0xFFD0FF));
+        r.triangle(at + ahead * 13.0f, at - ahead * 5.0f + side * 10.0f, at - ahead * 5.0f - side * 10.0f,
+                   rgb(0xFFD0FF));
     }
 }
 
@@ -346,8 +347,7 @@ void hazard(Renderer& r, const OrbitHazard& h, Vec2 at, float time) {
                 // Warn of one coming in from the left.
                 if (at.x > -420.0f && std::fmod(time, 0.3f) < 0.18f) {
                     const float x = OrbitHopGame::kRailLeft + 46.0f;
-                    const Vec2 sign[3] = {{x, at.y - 24}, {x + 26, at.y + 20}, {x - 26, at.y + 20}};
-                    r.polygon(sign, 3, rgb(0xFF6A6A));
+                    r.triangle({x, at.y - 24}, {x + 26, at.y + 20}, {x - 26, at.y + 20}, rgb(0xFF6A6A));
                     r.rect({x - 3, at.y - 10, 6, 17}, rgb(0x200808));
                     r.rect({x - 3, at.y + 11, 6, 6}, rgb(0x200808));
                 }
@@ -438,10 +438,8 @@ void ship(Renderer& r, int which, Vec2 at, Vec2 heading, float time, float scale
     switch (which) {
         case 1: {
             r.quad(p(-10, -5), p(-10, 5), p(-10 - flame, 1), p(-10 - flame, -1), trail);
-            const Vec2 wing[3] = {p(24, 0), p(-15, 17), p(-7, 0)};
-            const Vec2 other[3] = {p(24, 0), p(-7, 0), p(-15, -17)};
-            r.polygon(wing, 3, rgb(0xFF9AB8));
-            r.polygon(other, 3, kWhite);
+            r.triangle(p(24, 0), p(-15, 17), p(-7, 0), rgb(0xFF9AB8));
+            r.triangle(p(24, 0), p(-7, 0), p(-15, -17), kWhite);
             break;
         }
         case 2:
@@ -460,27 +458,19 @@ void ship(Renderer& r, int which, Vec2 at, Vec2 heading, float time, float scale
             break;
         case 4: {
             const float flap = std::sin(time * 12.0f) * 5.0f;
-            const Vec2 left[3] = {p(8, -3), p(-18, -22 - flap), p(-6, -2)};
-            const Vec2 right[3] = {p(8, 3), p(-6, 2), p(-18, 22 + flap)};
-            const Vec2 tail[3] = {p(-6, -5), p(-14 - flame * 1.3f, 0), p(-6, 5)};
-            r.polygon(tail, 3, rgb(0xFF4A2A));
-            r.polygon(left, 3, rgb(0xFF9A2A));
-            r.polygon(right, 3, rgb(0xFF9A2A));
+            r.triangle(p(-6, -5), p(-14 - flame * 1.3f, 0), p(-6, 5), rgb(0xFF4A2A));
+            r.triangle(p(8, -3), p(-18, -22 - flap), p(-6, -2), rgb(0xFF9A2A));
+            r.triangle(p(8, 3), p(-6, 2), p(-18, 22 + flap), rgb(0xFF9A2A));
             r.line(p(-8, 0), p(14, 0), 11.0f * scale, rgb(0xFFE08A));
-            const Vec2 beak[3] = {p(25, 0), p(15, -5), p(15, 5)};
-            r.polygon(beak, 3, kWhite);
+            r.triangle(p(25, 0), p(15, -5), p(15, 5), kWhite);
             break;
         }
         default: {
-            const Vec2 fire[3] = {p(-10, -6), p(-12 - flame, 0), p(-10, 6)};
-            r.polygon(fire, 3, rgb(0xFFB04A));
-            const Vec2 finA[3] = {p(-2, -7), p(-14, -15), p(-11, -5)};
-            const Vec2 finB[3] = {p(-2, 7), p(-11, 5), p(-14, 15)};
-            r.polygon(finA, 3, rgb(0xFF5A6A));
-            r.polygon(finB, 3, rgb(0xFF5A6A));
+            r.triangle(p(-10, -6), p(-12 - flame, 0), p(-10, 6), rgb(0xFFB04A));
+            r.triangle(p(-2, -7), p(-14, -15), p(-11, -5), rgb(0xFF5A6A));
+            r.triangle(p(-2, 7), p(-11, 5), p(-14, 15), rgb(0xFF5A6A));
             r.line(p(-6, 0), p(9, 0), 18.0f * scale, kWhite);
-            const Vec2 nose[3] = {p(22, 0), p(10, -8), p(10, 8)};
-            r.polygon(nose, 3, rgb(0xFF5A6A));
+            r.triangle(p(22, 0), p(10, -8), p(10, 8), rgb(0xFF5A6A));
             r.circle(p(3, 0), 4.5f * scale, rgb(0x2A6CD6));
             break;
         }

@@ -178,7 +178,7 @@ private:
     void collectMotes(float radius, OrbitEvents& events);
     void capture(int index, int slot, OrbitEvents& events);
     void settle(int index, int slot);
-    void startRide(int levels, OrbitEvents& events);
+    void startRide(int levels, OrbitEvent::Type cause, OrbitEvents& events);
     void die(OrbitEvent::Cause cause, OrbitEvents& events);
 
     Level levels_[kLevels]{};

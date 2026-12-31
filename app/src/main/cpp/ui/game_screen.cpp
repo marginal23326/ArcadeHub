@@ -17,6 +17,12 @@ void GameScreen::beginRun() {
     app_.mixer().play(Sfx::Perfect, 1.05f);
 }
 
+void GameScreen::showTitle() {
+    setPhase(Phase::Ready);
+    showReady();
+    app_.mixer().play(Sfx::Select);
+}
+
 void GameScreen::update(float dt) {
     if (phase_ == Phase::Paused) return;
     phaseTime_ += dt;
@@ -52,18 +58,14 @@ void GameScreen::onKey(Key key, bool down) {
                 mixer.play(Sfx::Select);
             } else if (key == Key::Back) {
                 commitBest();
-                setPhase(Phase::Ready);
-                showReady();
-                mixer.play(Sfx::Select);
+                showTitle();
             }
             break;
         case Phase::Over:
             if (key == Key::Ok && phaseTime_ >= kRetryDelay) {
                 beginRun();
             } else if (key == Key::Back) {
-                setPhase(Phase::Ready);
-                showReady();
-                mixer.play(Sfx::Select);
+                showTitle();
             }
             break;
         case Phase::Playing:
@@ -86,10 +88,7 @@ void GameScreen::onSuspend() {
 
 void GameScreen::commitBest() {
     if (phase_ == Phase::Ready) return;
-    if (score() > best()) {
-        app_.save().set(bestKey(), score());
-        newBest_ = true;
-    }
+    if (app_.save().raise(bestKey(), score())) newBest_ = true;
 }
 
 void GameScreen::finishRun(bool sting) {
@@ -102,9 +101,16 @@ void GameScreen::finishRun(bool sting) {
     app_.mixer().play(static_cast<Sfx>(which));
 }
 
+void GameScreen::shakeScreen(Renderer& r, float reach, float amount) {
+    if (amount <= 0.0f) return;
+    Rng& rng = app_.rng();
+    const float y = rng.range(-reach, reach) * amount;  // one at a time: argument order varies by compiler
+    const float x = rng.range(-reach, reach) * amount;
+    r.translate(x, y);
+}
+
 Rect GameScreen::drawModal(Renderer& r, float width, float height, float centerX, float dim) {
-    r.rect({-400, -400, Renderer::kWidth + 800, Renderer::kHeight + 800},
-           theme::kBackground.alpha(dim));
+    r.fillScreen(theme::kBackground.alpha(dim));
     const Rect card{centerX - width * 0.5f, (Renderer::kHeight - height) * 0.5f, width, height};
     ui::panel(r, card);
     r.roundRect({card.cx() - 40.0f, card.y + 28.0f, 80.0f, 8.0f}, 4.0f, accent_);
@@ -143,15 +149,23 @@ void GameScreen::drawOver(Renderer& r) {
     r.text(TextStyle::Heading, "Game Over", card.cx(), card.y + 100.0f, theme::kText, Align::Center);
     std::snprintf(text, sizeof(text), "%d", score());
     r.text(TextStyle::Display, text, card.cx(), card.y + 232.0f, accent_, Align::Center);
+    drawRecordLine(r, card, 344.0f);
+    drawRetryHints(r, card, 60.0f);
+}
+
+void GameScreen::drawRecordLine(Renderer& r, const Rect& card, float y) {
     if (newBest_) {
-        r.text(TextStyle::Body, "NEW BEST", card.cx(), card.y + 344.0f, theme::kGold, Align::Center);
-    } else {
-        std::snprintf(text, sizeof(text), "Best %d", best());
-        r.text(TextStyle::Body, text, card.cx(), card.y + 344.0f, theme::kTextDim, Align::Center);
+        r.text(TextStyle::Body, "NEW BEST", card.cx(), card.y + y, theme::kGold, Align::Center);
+        return;
     }
-    if (phaseTime_ >= kRetryDelay) {
-        ui::hints(r, card.cx(), card.bottom() - 60.0f, {{"OK", "Retry"}, {"BACK", "Title"}});
-    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "Best %d", best());
+    r.text(TextStyle::Body, text, card.cx(), card.y + y, theme::kTextDim, Align::Center);
+}
+
+void GameScreen::drawRetryHints(Renderer& r, const Rect& card, float lift, const char* retry) {
+    if (phaseTime_ < kRetryDelay) return;
+    ui::hints(r, card.cx(), card.bottom() - lift, {{"OK", retry}, {"BACK", "Title"}});
 }
 
 void GameScreen::drawPause(Renderer& r) {

@@ -307,7 +307,7 @@ bool Renderer::openShape(int alpha) {
     return true;
 }
 
-void Renderer::triangle(bool opaque, int a, int b, int c) {
+void Renderer::triangleIndices(bool opaque, int a, int b, int c) {
     uint16_t* out;
     if (opaque) {
         opaqueBegin_ -= 3;
@@ -323,8 +323,8 @@ void Renderer::triangle(bool opaque, int a, int b, int c) {
 }
 
 void Renderer::quadIndices(bool opaque, int a, int b, int c, int d) {
-    triangle(opaque, a, b, c);
-    triangle(opaque, a, c, d);
+    triangleIndices(opaque, a, b, c);
+    triangleIndices(opaque, a, c, d);
 }
 
 void Renderer::rect(const Rect& r, Color color) { verticalGradient(r, color, color); }
@@ -349,8 +349,8 @@ void Renderer::verticalGradient(const Rect& r, Color top, Color bottom) {
 }
 
 void Renderer::fillScreen(Color color) {
-    color = color.alpha(state_.opacity);
-    if (vertexCount_ == 0 && color.a == 255) {
+    // rect() applies the opacity itself, so keep the colour unfaded for it.
+    if (vertexCount_ == 0 && color.alpha(state_.opacity).a == 255) {
         glClearColor(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         return;
@@ -390,25 +390,31 @@ void Renderer::art(const AtlasArt& a, const Vec2 (&corners)[4], Color top, Color
         std::min({p[0].y, p[1].y, p[2].y, p[3].y}) > framebufferHeight_) {
         return;
     }
+    textured(a, p, glow ? premultiplyLight(top) : premultiply(top),
+             glow ? premultiplyLight(bottom) : premultiply(bottom));
+}
+
+void Renderer::textured(const AtlasArt& cell, const Vec2 (&p)[4], uint32_t top, uint32_t bottom) {
     reserve(4);
     const float du = 65535.0f / font_.atlasWidth;
     const float dv = 65535.0f / font_.atlasHeight;
-    const uint16_t u[2] = {static_cast<uint16_t>(a.x * du + 0.5f), static_cast<uint16_t>((a.x + a.w) * du + 0.5f)};
-    const uint16_t v[2] = {static_cast<uint16_t>(a.y * dv + 0.5f), static_cast<uint16_t>((a.y + a.h) * dv + 0.5f)};
+    const auto u0 = static_cast<uint16_t>(cell.x * du + 0.5f);
+    const auto v0 = static_cast<uint16_t>(cell.y * dv + 0.5f);
+    const auto u1 = static_cast<uint16_t>((cell.x + cell.w) * du + 0.5f);
+    const auto v1 = static_cast<uint16_t>((cell.y + cell.h) * dv + 0.5f);
     const int base = vertexCount_;
-    Vertex* out = vertices_.get() + base;
-    for (int i = 0; i < 4; ++i) {
-        const Color c = i < 2 ? top : bottom;
-        out[i] = {p[i].x, p[i].y, z_, packUv(u[i == 1 || i == 2], v[i >= 2]),
-                  glow ? premultiplyLight(c) : premultiply(c)};
-    }
+    Vertex* v = vertices_.get() + base;
+    v[0] = {p[0].x, p[0].y, z_, packUv(u0, v0), top};
+    v[1] = {p[1].x, p[1].y, z_, packUv(u1, v0), top};
+    v[2] = {p[2].x, p[2].y, z_, packUv(u1, v1), bottom};
+    v[3] = {p[3].x, p[3].y, z_, packUv(u0, v1), bottom};
     vertexCount_ += 4;
     quadIndices(false, base, base + 1, base + 2, base + 3);
 }
 
 // The inside of a convex fill, then its fringe. Vertices alternate inner, outer.
 void Renderer::fillIndices(bool opaque, int base, int count) {
-    for (int i = 2; i < count; ++i) triangle(opaque, base, base + (i - 1) * 2, base + i * 2);
+    for (int i = 2; i < count; ++i) triangleIndices(opaque, base, base + (i - 1) * 2, base + i * 2);
     for (int i = 0, j = 1; i < count; ++i, ++j) {
         if (j == count) j = 0;
         quadIndices(false, base + i * 2, base + i * 2 + 1, base + j * 2 + 1, base + j * 2);
@@ -663,27 +669,17 @@ void Renderer::sprite(const AtlasSprite& s, Vec2 center, float halfX, float half
     // square cell are empty, and blending them is a fifth of its cost or more.
     const float span = std::max(halfX, halfY) * state_.scale;
     const bool octagon = span > (soft ? 12.0f : 20.0f);
-    reserve(octagon ? 8 : 4);
+    if (!octagon) {
+        const Vec2 x = right * grow, y = down * grow;
+        const Vec2 p[4] = {c - x - y, c + x - y, c + x + y, c - x + y};
+        textured({s.x, s.y, s.cell, s.cell}, p, rgba, rgba);
+        return;
+    }
+    reserve(8);
     const float du = 65535.0f / font_.atlasWidth;
     const float dv = 65535.0f / font_.atlasHeight;
     const int base = vertexCount_;
     Vertex* v = vertices_.get() + base;
-
-    if (!octagon) {
-        const auto u0 = static_cast<uint16_t>(s.x * du + 0.5f);
-        const auto v0 = static_cast<uint16_t>(s.y * dv + 0.5f);
-        const auto u1 = static_cast<uint16_t>((s.x + s.cell) * du + 0.5f);
-        const auto v1 = static_cast<uint16_t>((s.y + s.cell) * dv + 0.5f);
-        const Vec2 x = right * grow, y = down * grow;
-        const Vec2 p0 = c - x - y, p1 = c + x - y, p2 = c + x + y, p3 = c - x + y;
-        v[0] = {p0.x, p0.y, z_, packUv(u0, v0), rgba};
-        v[1] = {p1.x, p1.y, z_, packUv(u1, v0), rgba};
-        v[2] = {p2.x, p2.y, z_, packUv(u1, v1), rgba};
-        v[3] = {p3.x, p3.y, z_, packUv(u0, v1), rgba};
-        vertexCount_ += 4;
-        quadIndices(false, base, base + 1, base + 2, base + 3);
-        return;
-    }
 
     // How far out, in radii, the shape can still change a pixel.
     float edge;
@@ -709,7 +705,7 @@ void Renderer::sprite(const AtlasSprite& s, Vec2 center, float halfX, float half
                 rgba};
     }
     vertexCount_ += 8;
-    for (int i = 2; i < 8; ++i) triangle(false, base, base + i - 1, base + i);
+    for (int i = 2; i < 8; ++i) triangleIndices(false, base, base + i - 1, base + i);
 }
 
 void Renderer::ellipse(Vec2 center, float radiusX, float radiusY, Color color, float angle) {
@@ -742,6 +738,11 @@ void Renderer::quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color) {
     polygon(points, 4, color);
 }
 
+void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
+    const Vec2 points[3] = {a, b, c};
+    polygon(points, 3, color);
+}
+
 float Renderer::textWidth(TextStyle style, std::string_view str, float sizeFactor) const {
     const FontFace& face = font_.faces[static_cast<int>(style)];
     float width = 0.0f;
@@ -770,8 +771,6 @@ void Renderer::text(TextStyle style, std::string_view str, float x, float y, Col
     pen.y += face.capHeight * k * 0.5f;
     if (std::fabs(k - 1.0f) < 0.02f) pen = {std::round(pen.x), std::round(pen.y)};
 
-    const float du = 65535.0f / font_.atlasWidth;
-    const float dv = 65535.0f / font_.atlasHeight;
     const uint32_t rgba = premultiply(color);
 
     const char* cursor = str.data();
@@ -780,23 +779,12 @@ void Renderer::text(TextStyle style, std::string_view str, float x, float y, Col
         const Glyph* g = face.find(nextCodepoint(cursor, end));
         if (!g) continue;
         if (g->w && g->h) {
-            reserve(4);
             const float x0 = pen.x + g->bearingX * k;
             const float y0 = pen.y + g->bearingY * k;
             const float x1 = x0 + g->w * k;
             const float y1 = y0 + g->h * k;
-            const auto u0 = static_cast<uint16_t>(g->x * du + 0.5f);
-            const auto v0 = static_cast<uint16_t>(g->y * dv + 0.5f);
-            const auto u1 = static_cast<uint16_t>((g->x + g->w) * du + 0.5f);
-            const auto v1 = static_cast<uint16_t>((g->y + g->h) * dv + 0.5f);
-            const int base = vertexCount_;
-            Vertex* v = vertices_.get() + base;
-            v[0] = {x0, y0, z_, packUv(u0, v0), rgba};
-            v[1] = {x1, y0, z_, packUv(u1, v0), rgba};
-            v[2] = {x1, y1, z_, packUv(u1, v1), rgba};
-            v[3] = {x0, y1, z_, packUv(u0, v1), rgba};
-            vertexCount_ += 4;
-            quadIndices(false, base, base + 1, base + 2, base + 3);
+            const Vec2 p[4] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+            textured({g->x, g->y, g->w, g->h}, p, rgba, rgba);
         }
         pen.x += g->advance * k;
     }

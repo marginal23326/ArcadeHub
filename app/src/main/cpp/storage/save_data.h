@@ -12,6 +12,8 @@ public:
 
     int get(const std::string& key, int fallback = 0) const;
     void set(const std::string& key, int value);
+    // Keeps the larger of the two, for records. True if `value` was the new one.
+    bool raise(const std::string& key, int value);
     void flush();
 
 private:

@@ -20,7 +20,18 @@ constexpr size_t kMaxParticles = 160;
 
 constexpr Color kShadow{8, 6, 20, 150};
 
-const char* const kModeNames[kStackModes] = {"Tower", "Crane"};
+struct ModeInfo {
+    const char* name;
+    const char* scoreKey;
+    const char* floorKey;
+    const char* zoneKey;
+};
+// Scores are new keys; floor records keep the names version 1.x used, so they carry over.
+constexpr ModeInfo kModes[kStackModes] = {
+    {"Tower", "BS_SCORE_TOWER", "BS_HIGHSCORE_LINEAR", "BS_ZONE_TOWER"},
+    {"Crane", "BS_SCORE_CRANE", "BS_FLOORS_CRANE", "BS_ZONE_CRANE"},
+};
+const ModeInfo& info(StackMode mode) { return kModes[static_cast<int>(mode)]; }
 
 // Text that stays readable over any sky.
 void label(Renderer& r, TextStyle style, const char* text, float x, float y, Color color,
@@ -67,21 +78,7 @@ BlockStackScreen::BlockStackScreen(App& app)
     reset();
 }
 
-// Scores are new keys; floor records keep the names version 1.x used, so they carry over.
-const char* BlockStackScreen::bestKey() const {
-    static const char* const keys[kStackModes] = {"BS_SCORE_TOWER", "BS_SCORE_CRANE"};
-    return keys[static_cast<int>(mode_)];
-}
-
-const char* BlockStackScreen::floorKey() const {
-    static const char* const keys[kStackModes] = {"BS_HIGHSCORE_LINEAR", "BS_FLOORS_CRANE"};
-    return keys[static_cast<int>(mode_)];
-}
-
-const char* BlockStackScreen::zoneKey() const {
-    static const char* const keys[kStackModes] = {"BS_ZONE_TOWER", "BS_ZONE_CRANE"};
-    return keys[static_cast<int>(mode_)];
-}
+const char* BlockStackScreen::bestKey() const { return info(mode_).scoreKey; }
 
 void BlockStackScreen::reset() {
     game_.reset(mode_, app_.rng());
@@ -95,21 +92,19 @@ void BlockStackScreen::reset() {
     bannerAge_ = 10.0f;
     skyFrom_ = skyTo_ = 0;
     skyBlend_ = 1.0f;
-    floorRecord_ = app_.save().get(floorKey());
+    floorRecord_ = app_.save().get(info(mode_).floorKey);
     passedRecord_ = false;
     demoWait_ = 0.0f;
 }
 
 void BlockStackScreen::start() {
     reset();
-    demo_ = false;
     viewX_ = 960.0f;
     bannerAge_ = 0.0f;
 }
 
 void BlockStackScreen::showReady() {
     app_.mixer().stop(Sfx::EmberHush);
-    demo_ = true;
     reset();
 }
 
@@ -147,7 +142,6 @@ void BlockStackScreen::playKey(Key key, bool down) {
 
     const bool crane = mode_ == StackMode::Crane;
     if (crane && game_.falling()) return;
-    const StackBlock moved = crane ? StackBlock{} : game_.movingBlock();
     const bool focused = game_.focusing();
     const DropOutcome out = game_.drop(app_.rng());
     if (crane) {
@@ -158,12 +152,12 @@ void BlockStackScreen::playKey(Key key, bool down) {
         app_.mixer().stop(Sfx::EmberHush);
         app_.mixer().play(Sfx::EmberHushEnd);
     }
-    react(out, moved);
+    react(out);
 }
 
 void BlockStackScreen::chooseSelected() {
     game_.choosePerk(selected_, app_.rng());
-    if (!demo_) app_.mixer().play(Sfx::EmberPick);
+    if (!demo()) app_.mixer().play(Sfx::EmberPick);
     bannerAge_ = 0.0f;
 }
 
@@ -264,10 +258,10 @@ void BlockStackScreen::celebrate(const DropOutcome& out, Vec2 where, float sprea
           out.special == Special::Gold ? stack::specialColor(Special::Gold) : theme::kText);
 }
 
-void BlockStackScreen::react(const DropOutcome& out, const StackBlock& moved) {
+void BlockStackScreen::react(const DropOutcome& out) {
     if (out.grade == Grade::None) return;
     Mixer& mixer = app_.mixer();
-    const bool sound = !demo_;
+    const bool sound = !demo();
     const bool crane = mode_ == StackMode::Crane;
 
     // The next floor starts from a still tower: glide there rather than snap.
@@ -278,9 +272,7 @@ void BlockStackScreen::react(const DropOutcome& out, const StackBlock& moved) {
 
     if (out.grade == Grade::Miss) {
         const Vec2 top = topPoint();
-        DropOutcome fallen = out;
-        if (!crane) fallen.block = moved;
-        spawnDebris(fallen, game_.height() + 1);
+        spawnDebris(out, game_.height() + 1);
         shake_ = 0.3f;
         popups_.clear();  // the last drop's stars would cover what happened
         if (out.saved) {
@@ -290,7 +282,7 @@ void BlockStackScreen::react(const DropOutcome& out, const StackBlock& moved) {
             popup(top + Vec2{0.0f, -140.0f}, Badge::Heart, 0, 1.2f);
             if (sound) mixer.play(Sfx::EmberBreak);
         }
-        if (game_.over() && !demo_) finishRun();
+        if (game_.over()) finishRun();
         return;
     }
 
@@ -350,10 +342,9 @@ void BlockStackScreen::react(const DropOutcome& out, const StackBlock& moved) {
         if (sound) mixer.play(Sfx::EmberGlim, 1.2f);
     }
 
-    if (!demo_) {
-        SaveData& save = app_.save();
-        if (game_.height() > save.get(floorKey())) save.set(floorKey(), game_.height());
-        if (game_.zone() > save.get(zoneKey())) save.set(zoneKey(), game_.zone());
+    if (!demo()) {
+        app_.save().raise(info(mode_).floorKey, game_.height());
+        app_.save().raise(info(mode_).zoneKey, game_.zone());
         if (!passedRecord_ && floorRecord_ >= 5 && game_.height() > floorRecord_) {
             passedRecord_ = true;
             popup(where + Vec2{0.0f, -260.0f}, Badge::Trophy, 0, 1.6f);
@@ -372,7 +363,7 @@ void BlockStackScreen::react(const DropOutcome& out, const StackBlock& moved) {
             mixer.play(Sfx::EmberChoice);
         }
     }
-    if (game_.over() && !demo_) finishRun();
+    if (game_.over()) finishRun();
 }
 
 // The title screen plays itself, a little imperfectly.
@@ -403,8 +394,7 @@ void BlockStackScreen::runDemo(float dt) {
     if (demoWait_ < 0.55f || game_.falling() || !crossed) return;
 
     demoWait_ = 0.0f;
-    const StackBlock moved = mode_ == StackMode::Crane ? StackBlock{} : game_.movingBlock();
-    react(game_.drop(app_.rng()), moved);
+    react(game_.drop(app_.rng()));
     Rng& rng = app_.rng();
     const float spread = mode_ == StackMode::Tower ? 18.0f : 26.0f;
     demoAim_ = rng.chance(0.65f) ? 0.0f : rng.range(-spread, spread);
@@ -490,11 +480,11 @@ void BlockStackScreen::tick(float dt) {
     if (phase_ != Phase::Over) {
         const bool focused = game_.focusing();
         const DropOutcome out = game_.update(dt, app_.rng());
-        if (focused && out.grade != Grade::None && !demo_) {
+        if (focused && out.grade != Grade::None && !demo()) {
             app_.mixer().stop(Sfx::EmberHush);
             app_.mixer().play(Sfx::EmberHushEnd);
         }
-        react(out, StackBlock{});
+        react(out);
         if (mode_ == StackMode::Tower && !game_.over() && !game_.choosing() &&
             game_.special() == Special::Comet && game_.visibility() > 0.5f) {
             // Embers off the tail.
@@ -692,8 +682,7 @@ void BlockStackScreen::drawCrane(Renderer& r) {
                 for (float py = at.y + fh * 0.5f + 14.0f; py < mark.y - 8.0f; py += 26.0f) {
                     r.rect({mark.x - 2.0f, py, 4.0f, 12.0f}, color.alpha(0.6f));
                 }
-                const Vec2 tip[3] = {mark, mark + Vec2{-14.0f, -22.0f}, mark + Vec2{14.0f, -22.0f}};
-                r.polygon(tip, 3, color);
+                r.triangle(mark, mark + Vec2{-14.0f, -22.0f}, mark + Vec2{14.0f, -22.0f}, color);
             }
         }
         if (!choosing) {
@@ -801,8 +790,8 @@ void BlockStackScreen::drawPopup(Renderer& r, const Popup& p, Vec2 at) {
             break;
         case Badge::Topple: {  // a warning sign
             const float w = 54.0f * size;
-            const Vec2 sign[3] = {at + Vec2{0.0f, -w}, at + Vec2{w * 1.1f, w * 0.8f}, at + Vec2{-w * 1.1f, w * 0.8f}};
-            r.polygon(sign, 3, theme::kDanger);
+            r.triangle(at + Vec2{0.0f, -w}, at + Vec2{w * 1.1f, w * 0.8f}, at + Vec2{-w * 1.1f, w * 0.8f},
+                       theme::kDanger);
             label(r, TextStyle::Heading, "!", at.x, at.y + 14.0f * size, theme::kText, Align::Center, size);
             break;
         }
@@ -830,10 +819,7 @@ void BlockStackScreen::drawWorld(Renderer& r) {
     stack::drawBackdrop(r, skyFrom_, skyTo_, skyBlend_, std::max(0.0f, camera_), time_, true);
 
     r.push();
-    if (shake_ > 0.0f) {
-        r.translate(app_.rng().range(-14.0f, 14.0f) * shake_ * 3.0f,
-                    app_.rng().range(-14.0f, 14.0f) * shake_ * 3.0f);
-    }
+    shakeScreen(r, 14.0f, shake_ * 3.0f);
     if (mode_ == StackMode::Tower) drawTower(r);
     else drawCrane(r);
     r.pop();
@@ -1007,7 +993,7 @@ void BlockStackScreen::drawBanner(Renderer& r) {
 void BlockStackScreen::drawBlueprints(Renderer& r) {
     const float in = easeOutCubic(blueprintAge_ * 4.0f);
     const stack::Zone& zone = stack::zone(skyTo_);
-    r.rect({-400.0f, -400.0f, Renderer::kWidth + 800.0f, Renderer::kHeight + 800.0f}, kShadow.alpha(in));
+    r.fillScreen(kShadow.alpha(in));
     r.push();
     r.translate(0.0f, (1.0f - in) * 60.0f);
     stack::drawZoneBadge(r, skyTo_, {960.0f, 150.0f}, 66.0f);
@@ -1072,7 +1058,7 @@ void BlockStackScreen::drawReady(Renderer& r) {
         const Vec2 picture{tile.cx(), tile.y + 82.0f};
         if (i == 0) stack::drawTower(r, picture + Vec2{-12.0f, 0.0f}, 60.0f);
         else stack::drawCraneIcon(r, picture, 56.0f);
-        r.text(TextStyle::Label, kModeNames[i], tile.cx(), tile.bottom() - 30.0f, theme::kText, Align::Center);
+        r.text(TextStyle::Label, kModes[i].name, tile.cx(), tile.bottom() - 30.0f, theme::kText, Align::Center);
         r.pop();
     }
 
@@ -1080,11 +1066,11 @@ void BlockStackScreen::drawReady(Renderer& r) {
     const float y = card.y + 532.0f;
     tally(r, left, y, best(), TextStyle::Title, accent_, 36.0f,
           [&](Vec2 c, float size) { stack::drawTrophy(r, c, size, theme::kGold); });
-    tally(r, left + 360.0f, y, app_.save().get(floorKey()), TextStyle::Title, theme::kText, 36.0f,
+    tally(r, left + 360.0f, y, app_.save().get(info(mode_).floorKey), TextStyle::Title, theme::kText, 36.0f,
           [&](Vec2 c, float size) { stack::drawFloorsIcon(r, c, size, theme::kTextDim); });
 
     // The places on the way up; the ones not yet seen stay a secret.
-    const int reached = app_.save().get(zoneKey());
+    const int reached = app_.save().get(info(mode_).zoneKey);
     for (int i = 0; i < BlockStackGame::kZoneStyles; ++i) {
         const Vec2 at{left + 38.0f + i * (inner - 76.0f) / (BlockStackGame::kZoneStyles - 1), card.y + 632.0f};
         if (i <= reached) {
@@ -1155,7 +1141,5 @@ void BlockStackScreen::drawOver(Renderer& r) {
     r.text(TextStyle::Label, text, card.cx() - width * 0.5f, y + 50.0f, theme::kText);
     if (!close) stack::drawFloorsIcon(r, {card.cx() + width * 0.5f - 18.0f, y + 50.0f}, 20.0f, theme::kTextDim);
 
-    if (phaseTime_ >= kRetryDelay) {
-        ui::hints(r, card.cx(), card.bottom() - 56.0f, {{"OK", "Retry"}, {"BACK", "Title"}});
-    }
+    drawRetryHints(r, card, 56.0f);
 }

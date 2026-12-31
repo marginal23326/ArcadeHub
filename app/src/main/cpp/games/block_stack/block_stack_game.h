@@ -52,7 +52,6 @@ struct DropOutcome {
     Special special = Special::None;
     bool grown = false;
     bool saved = false;     // a safety net took the miss
-    bool lifeLost = false;  // crane
     bool newZone = false;
     bool charged = false;  // a focus charge filled up
     int points = 0;
@@ -102,7 +101,6 @@ public:
     void choosePerk(int index, Rng& rng);
     int perk(Blueprint p) const { return perks_[static_cast<int>(p)]; }
 
-    StackMode mode() const { return mode_; }
     bool over() const { return over_; }
     int height() const { return height_; }  // floors standing
     int score() const { return score_; }

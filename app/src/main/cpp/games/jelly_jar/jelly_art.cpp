@@ -116,8 +116,7 @@ void draw(Renderer& r, Vec2 center, float radius, int tier, const Face& face) {
         for (int i = -1; i <= 1; ++i) {
             const float x = i * 0.23f;
             const float peak = i == 0 ? -0.93f : -0.86f;
-            const Vec2 spike[3] = {at(x, peak), at(x + 0.12f, -0.61f), at(x - 0.12f, -0.61f)};
-            r.polygon(spike, 3, gold);
+            r.triangle(at(x, peak), at(x + 0.12f, -0.61f), at(x - 0.12f, -0.61f), gold);
         }
     }
 }

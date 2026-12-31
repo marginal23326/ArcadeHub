@@ -42,7 +42,7 @@ JellyJarScreen::JellyJarScreen(App& app)
     fillDemo();
 }
 
-void JellyJarScreen::restart() {
+void JellyJarScreen::start() {
     game_.reset(app_.rng());
     particles_.clear();
     for (Popup& p : popups_) p.age = kPopupTime;
@@ -51,13 +51,11 @@ void JellyJarScreen::restart() {
     dropQueued_ = false;
 }
 
-void JellyJarScreen::start() { restart(); }
-
 void JellyJarScreen::showReady() { fillDemo(); }
 
 // The title screen opens on a jar that already has a few jellies in it.
 void JellyJarScreen::fillDemo() {
-    restart();
+    start();
     for (int i = 0; i < 44; ++i) {
         game_.drop(app_.rng().range(0.0f, Game::kWidth), app_.rng());
         for (int f = 0; f < 61; ++f) game_.update(1.0f / 60.0f);
@@ -165,7 +163,7 @@ void JellyJarScreen::react(const JellyEvents& events) {
         }
         if (m.tier >= Game::kTiers) continue;  // the two largest just popped
         if (tier > sizeReached()) newSize_ = 2.2f;
-        if (tier > app_.save().get(kTopKey, -1)) app_.save().set(kTopKey, tier);
+        app_.save().raise(kTopKey, tier);
     }
     if (live && events.thud > 0.0f && thudWait_ <= 0.0f && events.mergeCount == 0) {
         mixer.play(Sfx::Place, app_.rng().range(0.8f, 1.0f), 0.15f + 0.35f * events.thud);
@@ -441,12 +439,7 @@ void JellyJarScreen::drawOver(Renderer& r) {
            Align::Center);
     std::snprintf(text, sizeof(text), "%d", score());
     r.text(TextStyle::Display, text, card.cx(), card.y + 224.0f, accent_, Align::Center);
-    if (newBest_) {
-        r.text(TextStyle::Body, "NEW BEST", card.cx(), card.y + 330.0f, theme::kGold, Align::Center);
-    } else {
-        std::snprintf(text, sizeof(text), "Best %d", best());
-        r.text(TextStyle::Body, text, card.cx(), card.y + 330.0f, theme::kTextDim, Align::Center);
-    }
+    drawRecordLine(r, card, 330.0f);
 
     const float left = card.cx() - 140.0f, right = card.cx() + 140.0f;
     r.text(TextStyle::Caption, "BIGGEST", left, card.y + 408.0f, theme::kTextFaint, Align::Center);
@@ -456,7 +449,5 @@ void JellyJarScreen::drawOver(Renderer& r) {
     std::snprintf(text, sizeof(text), "\xC3\x97%d", Game::chainMultiplier(game_.bestChain()));
     r.text(TextStyle::Title, text, right, card.y + 500.0f, theme::kText, Align::Center);
 
-    if (phaseTime_ >= kRetryDelay) {
-        ui::hints(r, card.cx(), card.bottom() - 60.0f, {{"OK", "Retry"}, {"BACK", "Title"}});
-    }
+    drawRetryHints(r, card, 60.0f);
 }

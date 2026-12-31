@@ -52,13 +52,12 @@ private:
     void drawOver(Renderer& r) override;
     int score() const override { return game_.score(); }
     const char* bestKey() const override;
-    const char* floorKey() const;
-    const char* zoneKey() const;
 
+    bool demo() const { return phase_ == Phase::Ready; }  // the title screen plays itself
     void reset();
     void runDemo(float dt);
     // Sounds and effects for whatever a drop or a landing decided.
-    void react(const DropOutcome& out, const StackBlock& moved);
+    void react(const DropOutcome& out);
     void celebrate(const DropOutcome& out, Vec2 where, float spread);
     void spawnDebris(const DropOutcome& out, int level);
     void burst(Vec2 where, int count, float speed, Color color, Mote kind);
@@ -109,7 +108,6 @@ private:
     int floorRecord_ = 0;  // before this run
     bool passedRecord_ = false;
 
-    bool demo_ = true;
     float demoWait_ = 0.0f;
     float demoAim_ = 0.0f;
     float demoError_ = 0.0f;

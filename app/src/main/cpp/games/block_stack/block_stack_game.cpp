@@ -331,7 +331,6 @@ void BlockStackGame::land(DropOutcome& out) {
     floor.special = special_;
     floor.grade = out.grade;
     floors_.push_back(floor);
-    out.at.x = fall_.x;
 
     // The lean remembers each off-centre floor, and forgets slowly. Dropping
     // to the other side pays it back.
@@ -346,7 +345,6 @@ void BlockStackGame::placed(DropOutcome& out, Rng& rng) {
             --nets_;
             out.saved = true;
         } else if (mode_ == StackMode::Crane) {
-            out.lifeLost = true;
             if (--lives_ <= 0) over_ = true;
         } else {
             over_ = true;
@@ -410,7 +408,6 @@ void BlockStackGame::placed(DropOutcome& out, Rng& rng) {
         }
         lean_ *= 0.3f;
         streak_ = 0;
-        out.lifeLost = true;
         if (--lives_ <= 0) over_ = true;
     }
 

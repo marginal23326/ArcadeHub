@@ -32,7 +32,6 @@ private:
     int score() const override { return game_.score(); }
     const char* bestKey() const override { return "JELLY_HIGHSCORE"; }
 
-    void restart();
     void fillDemo();
     void autopilot(float dt);
     void steer(float dt);

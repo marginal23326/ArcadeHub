@@ -15,8 +15,7 @@ void chevron(Renderer& r, Vec2 center, float size, float angle, Color color) {
     const Vec2 side{-forward.y, forward.x};
     const Vec2 tip = center + forward * (size * 0.5f);
     const Vec2 back = center - forward * (size * 0.5f);
-    const Vec2 points[3] = {tip, back + side * (size * 0.6f), back - side * (size * 0.6f)};
-    r.polygon(points, 3, color);
+    r.triangle(tip, back + side * (size * 0.6f), back - side * (size * 0.6f), color);
 }
 
 namespace {

@@ -10,17 +10,12 @@ namespace stack {
 
 namespace {
 
-constexpr Color kWhite = rgb(0xFFFFFF);
+using theme::kWhite;
 constexpr Color kInk = rgb(0x17142B);
 constexpr Color kGoldDeep = rgb(0xD9961A);
 constexpr Color kGoldBright = rgb(0xFFD34D);
 constexpr Color kRed = rgb(0xF0465A);
 constexpr Color kIce = rgb(0x9FD8FF);
-
-void triangle(Renderer& r, Vec2 a, Vec2 b, Vec2 c, Color color) {
-    const Vec2 p[3] = {a, b, c};
-    r.polygon(p, 3, color);
-}
 
 void wave(Renderer& r, Vec2 from, float width, float height, float thickness, Color color) {
     constexpr int kSteps = 8;
@@ -60,8 +55,17 @@ void coin(Renderer& r, Vec2 c, float s) {
     r.roundRect({c.x - s * 0.13f, c.y - s * 0.46f, s * 0.26f, s * 0.92f}, s * 0.13f, kGoldDeep);
 }
 
+// A small box on the isometric grid, centred on `c`. Sides first, so the top's
+// anti-aliased edge blends over them.
 void block(Renderer& r, Vec2 c, float width, float height, Color color) {
-    drawIsoBlock(r, {c.x, c.y + height * 0.5f}, 0.0f, 0.0f, 0.0f, width, width, height, color);
+    const Vec2 base{c.x, c.y + height * 0.5f};
+    const float half = width * 0.5f;
+    const auto at = [&](float x, float y, float z) { return isoPoint(base, x, y, z); };
+    r.quad(at(-half, height, half), at(half, height, half), at(half, 0.0f, half), at(-half, 0.0f, half),
+           shade(color, 0.76f));
+    r.quad(at(half, height, half), at(half, height, -half), at(half, 0.0f, -half), at(half, 0.0f, half),
+           shade(color, 0.56f));
+    r.quad(at(-half, height, -half), at(half, height, -half), at(half, height, half), at(-half, height, half), color);
 }
 
 }  // namespace
@@ -76,15 +80,15 @@ void drawStar(Renderer& r, Vec2 c, float s, Color color) {
     for (int i = 0; i < 5; ++i) {
         // Each point reaches a little into the middle, so no seam shows.
         const Vec2 a = inner[(i + 4) % 5], b = inner[i];
-        triangle(r, outer[i], lerp(b, c, 0.15f), lerp(a, c, 0.15f), color);
+        r.triangle(outer[i], lerp(b, c, 0.15f), lerp(a, c, 0.15f), color);
     }
 }
 
 void drawHeart(Renderer& r, Vec2 c, float s, Color color) {
     r.circle(c + Vec2{-s * 0.45f, -s * 0.28f}, s * 0.52f, color);
     r.circle(c + Vec2{s * 0.45f, -s * 0.28f}, s * 0.52f, color);
-    triangle(r, c + Vec2{-s * 0.93f, -s * 0.08f}, c + Vec2{s * 0.93f, -s * 0.08f}, c + Vec2{0.0f, s * 0.9f},
-             color);
+    r.triangle(c + Vec2{-s * 0.93f, -s * 0.08f}, c + Vec2{s * 0.93f, -s * 0.08f}, c + Vec2{0.0f, s * 0.9f},
+               color);
 }
 
 void drawTrophy(Renderer& r, Vec2 c, float s, Color color) {
@@ -122,8 +126,8 @@ void drawFlame(Renderer& r, Vec2 c, float s) {
 }
 
 void drawHourglass(Renderer& r, Vec2 c, float s, Color color) {
-    triangle(r, c + Vec2{-s * 0.6f, -s * 0.8f}, c + Vec2{s * 0.6f, -s * 0.8f}, c, color);
-    triangle(r, c, c + Vec2{s * 0.6f, s * 0.8f}, c + Vec2{-s * 0.6f, s * 0.8f}, color);
+    r.triangle(c + Vec2{-s * 0.6f, -s * 0.8f}, c + Vec2{s * 0.6f, -s * 0.8f}, c, color);
+    r.triangle(c, c + Vec2{s * 0.6f, s * 0.8f}, c + Vec2{-s * 0.6f, s * 0.8f}, color);
     r.line(c + Vec2{-s * 0.75f, -s * 0.9f}, c + Vec2{s * 0.75f, -s * 0.9f}, s * 0.22f, color);
     r.line(c + Vec2{-s * 0.75f, s * 0.9f}, c + Vec2{s * 0.75f, s * 0.9f}, s * 0.22f, color);
 }
@@ -133,7 +137,7 @@ void drawArrow(Renderer& r, Vec2 from, Vec2 to, float width, Color color) {
     const Vec2 side{-d.y, d.x};
     const Vec2 neck = to - d * (width * 2.0f);
     r.line(from, neck, width, color);
-    triangle(r, to, neck + side * (width * 1.7f), neck - side * (width * 1.7f), color);
+    r.triangle(to, neck + side * (width * 1.7f), neck - side * (width * 1.7f), color);
 }
 
 void drawTower(Renderer& r, Vec2 c, float s) {
@@ -162,9 +166,9 @@ void drawZoneBadge(Renderer& r, int style, Vec2 c, float radius) {
     const float s = radius * 0.66f;
     switch (style) {
         case 0:  // the sea: a sailing boat
-            triangle(r, c + Vec2{0.0f, -s * 0.85f}, c + Vec2{s * 0.6f, s * 0.12f}, c + Vec2{0.0f, s * 0.12f}, kWhite);
-            triangle(r, c + Vec2{-s * 0.12f, -s * 0.5f}, c + Vec2{-s * 0.12f, s * 0.12f},
-                     c + Vec2{-s * 0.6f, s * 0.12f}, kGoldBright);
+            r.triangle(c + Vec2{0.0f, -s * 0.85f}, c + Vec2{s * 0.6f, s * 0.12f}, c + Vec2{0.0f, s * 0.12f}, kWhite);
+            r.triangle(c + Vec2{-s * 0.12f, -s * 0.5f}, c + Vec2{-s * 0.12f, s * 0.12f},
+                       c + Vec2{-s * 0.6f, s * 0.12f}, kGoldBright);
             r.quad(c + Vec2{-s * 0.75f, s * 0.24f}, c + Vec2{s * 0.75f, s * 0.24f}, c + Vec2{s * 0.45f, s * 0.55f},
                    c + Vec2{-s * 0.45f, s * 0.55f}, rgb(0xC9744E));
             wave(r, c + Vec2{-s * 0.75f, s * 0.78f}, s * 1.5f, s * 0.1f, s * 0.13f, kIce);
@@ -175,10 +179,10 @@ void drawZoneBadge(Renderer& r, int style, Vec2 c, float radius) {
         case 2: sun(r, c + Vec2{0.0f, s * 0.18f}, s); break;
         case 3:
             cloudShape(r, c + Vec2{0.0f, -s * 0.35f}, s * 0.95f, rgb(0xBFC8E0));
-            triangle(r, c + Vec2{s * 0.08f, -s * 0.05f}, c + Vec2{-s * 0.34f, s * 0.48f}, c + Vec2{s * 0.1f, s * 0.4f},
-                     kGoldBright);
-            triangle(r, c + Vec2{-s * 0.04f, s * 0.28f}, c + Vec2{s * 0.3f, s * 0.26f}, c + Vec2{-s * 0.18f, s * 0.95f},
-                     kGoldBright);
+            r.triangle(c + Vec2{s * 0.08f, -s * 0.05f}, c + Vec2{-s * 0.34f, s * 0.48f}, c + Vec2{s * 0.1f, s * 0.4f},
+                       kGoldBright);
+            r.triangle(c + Vec2{-s * 0.04f, s * 0.28f}, c + Vec2{s * 0.3f, s * 0.26f}, c + Vec2{-s * 0.18f, s * 0.95f},
+                       kGoldBright);
             break;
         case 4:  // night: a crescent and a star
             r.circle(c + Vec2{-s * 0.12f, s * 0.06f}, s * 0.68f, rgb(0xFFF3C0));
@@ -190,8 +194,8 @@ void drawZoneBadge(Renderer& r, int style, Vec2 c, float radius) {
             const Vec2 side{-up.y, up.x};
             const auto at = [&](float along, float across) { return c + up * (along * s) + side * (across * s); };
             r.line(at(-0.52f, 0.0f), at(-0.95f, 0.0f), s * 0.24f, rgb(0xFF7A2E));
-            triangle(r, at(-0.08f, 0.2f), at(-0.55f, 0.55f), at(-0.55f, 0.2f), kRed);
-            triangle(r, at(-0.08f, -0.2f), at(-0.55f, -0.2f), at(-0.55f, -0.55f), kRed);
+            r.triangle(at(-0.08f, 0.2f), at(-0.55f, 0.55f), at(-0.55f, 0.2f), kRed);
+            r.triangle(at(-0.08f, -0.2f), at(-0.55f, -0.2f), at(-0.55f, -0.55f), kRed);
             const Vec2 body[7] = {at(-0.55f, 0.28f), at(0.35f, 0.28f),  at(0.72f, 0.16f), at(0.92f, 0.0f),
                                   at(0.72f, -0.16f), at(0.35f, -0.28f), at(-0.55f, -0.28f)};
             r.polygon(body, 7, kWhite);
@@ -241,8 +245,8 @@ void drawTwistBadge(Renderer& r, Twist twist, Vec2 c, float radius) {
             break;
         case Twist::Quake:  // a shaking house
             r.rect({c.x - s * 0.34f, c.y - s * 0.2f, s * 0.68f, s * 0.7f}, kGoldBright);
-            triangle(r, c + Vec2{-s * 0.48f, -s * 0.2f}, c + Vec2{0.0f, -s * 0.72f}, c + Vec2{s * 0.48f, -s * 0.2f},
-                     kRed);
+            r.triangle(c + Vec2{-s * 0.48f, -s * 0.2f}, c + Vec2{0.0f, -s * 0.72f}, c + Vec2{s * 0.48f, -s * 0.2f},
+                       kRed);
             for (float side : {-1.0f, 1.0f}) {
                 const float x = c.x + side * s * 0.74f;
                 r.line({x, c.y - s * 0.4f}, {x + side * s * 0.18f, c.y - s * 0.1f}, t, kWhite);
@@ -259,8 +263,8 @@ void drawTwistBadge(Renderer& r, Twist twist, Vec2 c, float radius) {
             r.polygon(head, 14, kWhite);
             for (int i = 0; i < 3; ++i) {
                 const float x = c.x - s * 0.62f + i * s * 0.413f;
-                triangle(r, {x, c.y + s * 0.42f}, {x + s * 0.413f, c.y + s * 0.42f}, {x + s * 0.207f, c.y + s * 0.82f},
-                         kWhite);
+                r.triangle({x, c.y + s * 0.42f}, {x + s * 0.413f, c.y + s * 0.42f}, {x + s * 0.207f, c.y + s * 0.82f},
+                           kWhite);
             }
             dot(r, c + Vec2{-s * 0.22f, -s * 0.2f}, s * 0.12f, kInk);
             dot(r, c + Vec2{s * 0.22f, -s * 0.2f}, s * 0.12f, kInk);
@@ -269,7 +273,8 @@ void drawTwistBadge(Renderer& r, Twist twist, Vec2 c, float radius) {
         case Twist::LowGravity:  // a balloon
             r.ellipse(c + Vec2{0.0f, -s * 0.3f}, s * 0.5f, s * 0.62f, kRed);
             r.ellipse(c + Vec2{-s * 0.16f, -s * 0.52f}, s * 0.12f, s * 0.2f, kWhite.alpha(0.7f), 0.4f);
-            triangle(r, c + Vec2{0.0f, s * 0.24f}, c + Vec2{s * 0.16f, s * 0.44f}, c + Vec2{-s * 0.16f, s * 0.44f}, kRed);
+            r.triangle(c + Vec2{0.0f, s * 0.24f}, c + Vec2{s * 0.16f, s * 0.44f}, c + Vec2{-s * 0.16f, s * 0.44f},
+                       kRed);
             r.line(c + Vec2{0.0f, s * 0.44f}, c + Vec2{s * 0.14f, s * 0.68f}, t * 0.6f, kWhite);
             r.line(c + Vec2{s * 0.14f, s * 0.68f}, c + Vec2{-s * 0.02f, s * 0.92f}, t * 0.6f, kWhite);
             break;
@@ -344,8 +349,8 @@ void drawPerkIcon(Renderer& r, Blueprint perk, StackMode mode, Vec2 c, float s) 
         case Blueprint::SlowWinds: {  // a turtle
             const Color skin = rgb(0x8BD96B), shell = rgb(0x2F9E62);
             for (float x : {-0.5f, 0.28f}) r.roundRect({c.x + x * s, c.y + s * 0.18f, s * 0.28f, s * 0.42f}, s * 0.14f, skin);
-            triangle(r, c + Vec2{-s * 0.62f, s * 0.05f}, c + Vec2{-s * 0.98f, s * 0.24f}, c + Vec2{-s * 0.6f, s * 0.3f},
-                     skin);
+            r.triangle(c + Vec2{-s * 0.62f, s * 0.05f}, c + Vec2{-s * 0.98f, s * 0.24f}, c + Vec2{-s * 0.6f, s * 0.3f},
+                       skin);
             r.circle(c + Vec2{s * 0.78f, -s * 0.04f}, s * 0.3f, skin);
             dot(r, c + Vec2{s * 0.86f, -s * 0.1f}, s * 0.07f, kInk);
             Vec2 dome[14];
@@ -373,11 +378,11 @@ void drawPerkIcon(Renderer& r, Blueprint perk, StackMode mode, Vec2 c, float s) 
         case Blueprint::Midas: {  // a crown
             r.quad(c + Vec2{-s * 0.82f, -s * 0.05f}, c + Vec2{s * 0.82f, -s * 0.05f}, c + Vec2{s * 0.82f, s * 0.46f},
                    c + Vec2{-s * 0.82f, s * 0.46f}, kGoldBright);
-            triangle(r, c + Vec2{-s * 0.82f, -s * 0.6f}, c + Vec2{-s * 0.25f, 0.0f}, c + Vec2{-s * 0.82f, 0.0f},
-                     kGoldBright);
-            triangle(r, c + Vec2{0.0f, -s * 0.8f}, c + Vec2{s * 0.42f, 0.0f}, c + Vec2{-s * 0.42f, 0.0f}, kGoldBright);
-            triangle(r, c + Vec2{s * 0.82f, -s * 0.6f}, c + Vec2{s * 0.82f, 0.0f}, c + Vec2{s * 0.25f, 0.0f},
-                     kGoldBright);
+            r.triangle(c + Vec2{-s * 0.82f, -s * 0.6f}, c + Vec2{-s * 0.25f, 0.0f}, c + Vec2{-s * 0.82f, 0.0f},
+                       kGoldBright);
+            r.triangle(c + Vec2{0.0f, -s * 0.8f}, c + Vec2{s * 0.42f, 0.0f}, c + Vec2{-s * 0.42f, 0.0f}, kGoldBright);
+            r.triangle(c + Vec2{s * 0.82f, -s * 0.6f}, c + Vec2{s * 0.82f, 0.0f}, c + Vec2{s * 0.25f, 0.0f},
+                       kGoldBright);
             r.roundRect({c.x - s * 0.82f, c.y + s * 0.56f, s * 1.64f, s * 0.22f}, s * 0.1f, kGoldDeep);
             dot(r, c + Vec2{0.0f, s * 0.2f}, s * 0.14f, kRed);
             dot(r, c + Vec2{-s * 0.48f, s * 0.2f}, s * 0.1f, kIce);
@@ -405,8 +410,8 @@ void drawPerkIcon(Renderer& r, Blueprint perk, StackMode mode, Vec2 c, float s) 
             r.arc(c + Vec2{0.0f, s * 0.05f}, s * 0.7f, t * 1.2f, 0.3f, kPi - 0.6f, steel, true);
             for (float side : {-1.0f, 1.0f}) {
                 const Vec2 tip = c + Vec2{side * s * 0.72f, s * 0.1f};
-                triangle(r, tip, tip + Vec2{side * s * 0.14f, s * 0.38f}, tip + Vec2{-side * s * 0.28f, s * 0.26f},
-                         steel);
+                r.triangle(tip, tip + Vec2{side * s * 0.14f, s * 0.38f}, tip + Vec2{-side * s * 0.28f, s * 0.26f},
+                           steel);
             }
             break;
         }

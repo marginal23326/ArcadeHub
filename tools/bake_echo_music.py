@@ -18,7 +18,7 @@ from scipy.signal import resample_poly
 
 import bake_sounds as kit
 from bake_sounds import (ASSETS, OUT_SR, SR, bandpass, env, highpass, lowpass, mix, noise, samples, saw,
-                         sine, square, thump, time, write_pcm)
+                         square, thump, time, write_pcm)
 
 
 def hz(note):

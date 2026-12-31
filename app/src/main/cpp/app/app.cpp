@@ -27,23 +27,14 @@ std::unique_ptr<Screen> makeScreen(ScreenId id, App& app) {
     return std::make_unique<HubScreen>(app);
 }
 
-struct SfxFile {
-    Sfx id;
-    const char* path;
-};
-
-constexpr SfxFile kSounds[] = {
-#define ARCADEHUB_SOUND_FILE(name, path) {Sfx::name, path},
+// Asset paths, in the order of the Sfx and Music ids.
+constexpr const char* kSounds[] = {
+#define ARCADEHUB_SOUND_FILE(name, path) path,
     ARCADEHUB_SOUNDS(ARCADEHUB_SOUND_FILE)
 #undef ARCADEHUB_SOUND_FILE
 };
-
-struct MusicFile {
-    Music id;
-    const char* path;
-};
-constexpr MusicFile kMusic[] = {
-#define ARCADEHUB_MUSIC_FILE(name, path) {Music::name, path},
+constexpr const char* kMusic[] = {
+#define ARCADEHUB_MUSIC_FILE(name, path) path,
     ARCADEHUB_MUSIC(ARCADEHUB_MUSIC_FILE)
 #undef ARCADEHUB_MUSIC_FILE
 };
@@ -55,8 +46,10 @@ bool App::init(AssetSource& assets, const std::string& savePath, const std::stri
     rng_.reseed(seed);
     if (!renderer_.font().parse(assets.load("font.bin"))) return false;
     ember::bakeSprites(renderer_.font());
-    for (const SfxFile& sound : kSounds) mixer_.load(sound.id, assets.load(sound.path));
-    for (const MusicFile& music : kMusic) mixer_.loadMusic(music.id, assets.load(music.path));
+    for (int i = 0; i < static_cast<int>(Sfx::Count); ++i) mixer_.load(static_cast<Sfx>(i), assets.load(kSounds[i]));
+    for (int i = 0; i < static_cast<int>(Music::Count); ++i) {
+        mixer_.loadMusic(static_cast<Music>(i), assets.load(kMusic[i]));
+    }
     save_.open(savePath, legacyPath);
 
     mixer_.setEnabled(soundEnabled());

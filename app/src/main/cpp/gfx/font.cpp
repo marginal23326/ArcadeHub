@@ -48,7 +48,7 @@ bool Font::parse(const std::vector<uint8_t>& data) {
     if (faceCount != static_cast<int>(TextStyle::Count)) return false;
 
     for (FontFace& face : faces) {
-        face.pixelSize = in.read<uint16_t>();
+        in.read<uint16_t>();  // pixel size, unused
         const int glyphCount = in.read<uint16_t>();
         face.capHeight = in.read<float>();
         face.glyphs.resize(glyphCount);

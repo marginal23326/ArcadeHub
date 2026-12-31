@@ -5,6 +5,7 @@
 // The one palette every screen uses.
 namespace theme {
 
+inline constexpr Color kWhite = rgb(0xFFFFFF);
 inline constexpr Color kBackground = rgb(0x0F1218);
 inline constexpr Color kSurface = rgb(0x181D27);
 inline constexpr Color kSurfaceHigh = rgb(0x232A38);

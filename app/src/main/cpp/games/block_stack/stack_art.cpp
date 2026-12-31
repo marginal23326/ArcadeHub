@@ -6,12 +6,13 @@
 #include "games/block_stack/iso_block.h"
 #include "games/block_stack/stack_icons.h"
 #include "games/block_stack/stack_scenery.h"
+#include "ui/theme.h"
 
 namespace stack {
 
 namespace {
 
-constexpr Color kWhite = rgb(0xFFFFFF);
+using theme::kWhite;
 constexpr Color kNight = rgb(0x120F24);
 
 // A point on a face: u runs along it, v up it.
@@ -58,8 +59,7 @@ void windows(Renderer& r, const Face& f, float length, float height, const Look&
                 break;
             case 2: {  // arches
                 pane(r, f, c - 10.0f, v0, c + 10.0f, v1 - 4.0f, fill);
-                const Vec2 arch[3] = {f.at(c - 10.0f, v1 - 4.0f), f.at(c, v1 + 7.0f), f.at(c + 10.0f, v1 - 4.0f)};
-                r.polygon(arch, 3, fill);
+                r.triangle(f.at(c - 10.0f, v1 - 4.0f), f.at(c, v1 + 7.0f), f.at(c + 10.0f, v1 - 4.0f), fill);
                 break;
             }
             case 3:  // shuttered pairs
@@ -242,9 +242,7 @@ void drawFrontFloor(Renderer& r, Vec2 center, float width, float height, float a
 
     const float story = height * 0.82f;
     const Face inner{f.at(8.0f, 6.0f), along, up};
-    // Two storeys of windows read as one floor module.
-    Look upper = look;
-    windows(r, inner, width - 16.0f, story, upper, 0, wall);
+    windows(r, inner, width - 16.0f, story, look, 0, wall);
     trimmings(r, f, width, height, look);
     pane(r, f, -5.0f, height - 10.0f, width + 5.0f, height, mix(color, kWhite, 0.3f));
     pane(r, f, -3.0f, 0.0f, width + 3.0f, 8.0f, shade(color, 0.66f));

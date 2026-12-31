@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <iterator>
+#include <tuple>
 
 #include "games/block_stack/stack_art.h"
 #include "games/block_stack/stack_scenery.h"
@@ -384,7 +385,8 @@ void HubScreen::draw(Renderer& r) {
 void HubScreen::onKey(Key key, bool down) {
     if (!down) return;
     Mixer& mixer = app_.mixer();
-    const int previous = selected_ + setting_ * 100 + (onSettings_ ? 1000 : 0);
+    const auto cursor = [this] { return std::make_tuple(selected_, setting_, onSettings_); };
+    const auto previous = cursor();
 
     switch (key) {
         case Key::Left:
@@ -418,5 +420,5 @@ void HubScreen::onKey(Key key, bool down) {
         case Key::Back: app_.requestExit(); return;
         default: return;
     }
-    if (previous != selected_ + setting_ * 100 + (onSettings_ ? 1000 : 0)) mixer.play(Sfx::Select);
+    if (previous != cursor()) mixer.play(Sfx::Select);
 }

@@ -40,8 +40,6 @@ struct Snake {
     bool grew = false;  // ate on the last step
 
     Cell head() const { return body[0]; }
-    // False while the segments behind the head are still stacked under it.
-    bool hasNeck() const { return length > 1 && !(body[0] == body[1]); }
 };
 
 struct Board {

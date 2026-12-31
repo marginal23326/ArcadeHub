@@ -45,6 +45,6 @@ void runner(Renderer& r, const Pose& pose, int skin, Color world, float time, fl
 // A flat silhouette of a past pose.
 void afterimage(Renderer& r, const Pose& pose, Color color);
 
-void powerIcon(Renderer& r, Vec2 center, int power, float size, Color color);
+void powerIcon(Renderer& r, Vec2 center, EchoObstacle::Power power, float size, Color color);
 
 }  // namespace echoart

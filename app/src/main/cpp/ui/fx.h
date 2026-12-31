@@ -77,8 +77,7 @@ public:
                 const Vec2 a = fromAngle(b.angle) * (size * 1.7f);
                 const Vec2 c = fromAngle(b.angle + 2.4f) * size;
                 const Vec2 d = fromAngle(b.angle - 2.4f) * size;
-                const Vec2 points[3] = {b.at + a, b.at + c, b.at + d};
-                r.polygon(points, 3, color);
+                r.triangle(b.at + a, b.at + c, b.at + d, color);
             } else {
                 r.ellipse(b.at, size * 0.55f, size * 0.55f, color);
             }

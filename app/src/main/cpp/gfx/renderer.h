@@ -78,6 +78,7 @@ public:
     void light(Vec2 center, float radiusX, float radiusY, Color color);
     void polygon(const Vec2* points, int count, Color color);  // convex
     void quad(Vec2 a, Vec2 b, Vec2 c, Vec2 d, Color color);
+    void triangle(Vec2 a, Vec2 b, Vec2 c, Color color);
 
     // y is the vertical centre of capital letters.
     void text(TextStyle style, std::string_view str, float x, float y, Color color,
@@ -106,9 +107,12 @@ private:
     // True if a shape of this (premultiplied) alpha goes into the opaque pass.
     // Call after reserve() and before writing its vertices.
     bool openShape(int alpha);
-    void triangle(bool opaque, int a, int b, int c);
+    void triangleIndices(bool opaque, int a, int b, int c);
     void quadIndices(bool opaque, int a, int b, int c, int d);
     void fillIndices(bool opaque, int base, int count);
+    // A rectangle of the atlas over four device-space corners, clockwise from its
+    // top left, in premultiplied colours.
+    void textured(const AtlasArt& cell, const Vec2 (&p)[4], uint32_t top, uint32_t bottom);
     void fillDevice(const Vec2* points, int count, Color color);
     // A fill whose outward miters are already known: vertex i is points[i] -+ miters[i].
     void fillMitred(const Vec2* points, const Vec2* miters, int count, Color color);

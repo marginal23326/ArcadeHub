@@ -438,16 +438,12 @@ void EchoRunnerGame::collide(float dt, bool invincible, EchoEvents& events) {
     // Fallen into a pit, or against its far side.
     const float floor = supportHeight(lift_);
     if (lift_ < -170.0f || (lift_ < -26.0f && floor >= 0.0f)) {
-        if (invincible || grace_ > 0.0f || overdrive_ > 0.0f || shield_) {
-            if (!invincible && grace_ <= 0.0f && overdrive_ <= 0.0f) hurt(events, centre);
-            lift_ = std::max(lift_, -20.0f);
-            velocity_ = 1500.0f;  // thrown clear
-            airborne_ = true;
-            grace_ = std::max(grace_, 1.0f);
-        } else {
-            events.add(Type::Crashed, centre, 0, echo_ ? 1 : 0);
-            return;
-        }
+        // A shield, grace, Overdrive and the demo all throw the runner clear.
+        if (!invincible && grace_ <= 0.0f && overdrive_ <= 0.0f && hurt(events, centre)) return;
+        lift_ = std::max(lift_, -20.0f);
+        velocity_ = 1500.0f;
+        airborne_ = true;
+        grace_ = std::max(grace_, 1.0f);
     }
 
     for (EchoObstacle& o : obstacles_) {

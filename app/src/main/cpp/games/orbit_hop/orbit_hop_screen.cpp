@@ -8,13 +8,13 @@
 namespace {
 
 constexpr float kDemoShift = 430.0f;  // keeps the demo clear of the title card
-constexpr Color kWhite = rgb(0xFFFFFF);
 
 using Game = OrbitHopGame;
 using Type = OrbitEvent::Type;
 using Cause = OrbitEvent::Cause;
 using orbitart::kAim;
 using orbitart::kPerfect;
+using theme::kWhite;
 
 enum Stat { kPlanet, kDust, kStreak, kBanks, kZone, kSkips, kWarps, kHypers, kScore, kStats };
 
@@ -42,33 +42,42 @@ constexpr Goal kGoals[] = {
     {kPlanet, 80, "Reach planet 80"},
 };
 
-constexpr int kUnlockAt[orbitart::kShips] = {0, 3, 6, 10, 15};  // missions completed
+constexpr MissionScreen::Style kStyle{
+    "Sling between worlds. Outrun the sun.",
+    "ORBIT_GOALS",
+    "ORBIT_SKIN",
+    "Ship",
+    orbitart::shipName,
+    "Every ship unlocked",
+    160.0f,  // ship name, right of the preview
+    "ORBIT_HIGHEST",
+    "TOP PLANET",
+    "",
+    "Launch again",
+    800.0f,    // results width
+    kPerfect,  // banner: colour, height, seconds
+    150.0f,
+    2.2f,
+    0.6f,  // zone cross-fade rate
+    0.3f,  // music while paused
+};
+static_assert(orbitart::kShips == MissionScreen::kSkins);
 
 }  // namespace
 
 OrbitHopScreen::OrbitHopScreen(App& app)
-    : GameScreen(app, "Orbit Hop", theme::kOrbitHop),
-      goals_(kGoals, static_cast<int>(std::size(kGoals)), "ORBIT_GOALS") {
+    : MissionScreen(app, "Orbit Hop", theme::kOrbitHop, kStyle, kGoals, static_cast<int>(std::size(kGoals))) {
     showReady();
-}
-
-OrbitHopScreen::~OrbitHopScreen() { app_.mixer().music(Music::Count); }
-
-int OrbitHopScreen::ship() const {
-    return std::max(0, std::min(app_.save().get("ORBIT_SKIN"), orbitart::kShips - 1));
 }
 
 float OrbitHopScreen::demoShift() const { return phase_ == Phase::Ready ? kDemoShift : 0.0f; }
 
 void OrbitHopScreen::restart() {
     game_.reset(app_.rng());
-    fx_.clear();
+    resetEffects();
     for (Vec2& p : trail_) p = game_.ship();
-    wait_ = shake_ = flash_ = railFlash_[0] = railFlash_[1] = 0.0f;
-    zone_ = zoneFrom_ = launches_ = 0;
-    zoneFade_ = 1.0f;
-    banner_ = toastAge_ = 99.0f;
-    toast_ = nullptr;
+    wait_ = railFlash_[0] = railFlash_[1] = 0.0f;
+    launches_ = 0;
 }
 
 void OrbitHopScreen::start() {
@@ -86,28 +95,6 @@ void OrbitHopScreen::showReady() {
 // Calm for the low skies, hollow out past the black holes: both tracks are Emberdeep's.
 void OrbitHopScreen::music(float level) {
     app_.mixer().music(game_.zone() >= 3 ? Music::Heart : Music::Crystal, level);
-}
-
-void OrbitHopScreen::recordReach() {
-    if (game_.height() > app_.save().get("ORBIT_HIGHEST")) app_.save().set("ORBIT_HIGHEST", game_.height());
-}
-
-void OrbitHopScreen::onPause() {
-    checkGoals(true);  // the run may be quit from here
-    recordReach();
-    music(0.3f);
-}
-
-void OrbitHopScreen::readyKey(Key key) {
-    if (key != Key::Left && key != Key::Right) return;
-    const int done = goals_.completed(app_.save());
-    int next = ship();
-    for (int i = 0; i < orbitart::kShips; ++i) {
-        next = (next + (key == Key::Right ? 1 : orbitart::kShips - 1)) % orbitart::kShips;
-        if (done >= kUnlockAt[next]) break;
-    }
-    app_.mixer().play(next == ship() ? Sfx::Error : Sfx::Select);
-    app_.save().set("ORBIT_SKIN", next);
 }
 
 void OrbitHopScreen::playKey(Key key, bool down) {
@@ -183,18 +170,13 @@ void OrbitHopScreen::handle(const OrbitEvents& events, bool demo) {
             case Type::Hyper:
                 flash_ = 0.45f;
                 fx_.wave(e.at, kWhite, 20.0f, 420.0f, 0.55f, 20.0f);
-                std::snprintf(bannerTop_, sizeof(bannerTop_), "HOLD ON");
-                bannerText_ = e.type == Type::Warp ? "WORMHOLE" : "HYPERDRIVE";
-                banner_ = 0.0f;
+                showBanner("HOLD ON", e.type == Type::Warp ? "WORMHOLE" : "HYPERDRIVE");
                 if (!demo) mixer.play(e.type == Type::Warp ? Sfx::EmberRecall : Sfx::EmberMagnetBurst);
                 break;
             case Type::Zone:
-                zoneFrom_ = zone_;
-                zone_ = game_.zone();
-                zoneFade_ = 0.0f;
-                std::snprintf(bannerTop_, sizeof(bannerTop_), "ZONE %d", zone_ + 1);
-                bannerText_ = orbitart::zoneName(zone_);
-                banner_ = 0.0f;
+                enterZone(game_.zone());
+                std::snprintf(text, sizeof(text), "ZONE %d", zone_ + 1);
+                showBanner(text, orbitart::zoneName(zone_));
                 if (!demo) mixer.play(Sfx::EmberRegion, 1.0f, 0.8f);
                 break;
             case Type::Died:
@@ -206,7 +188,7 @@ void OrbitHopScreen::handle(const OrbitEvents& events, bool demo) {
                 ending_ = e.cause == Cause::Supernova  ? "Caught by the Supernova"
                           : e.cause == Cause::Swallowed ? "Swallowed Whole"
                                                         : "Lost in Space";
-                fx_.burst(rng, e.at, orbitart::trailColor(ship(), time_), 40, 900.0f, 0.0f, true);
+                fx_.burst(rng, e.at, orbitart::trailColor(skin(), time_), 40, 900.0f, 0.0f, true);
                 fx_.burst(rng, e.at, kWhite, 24, 600.0f);
                 fx_.wave(e.at, kWhite, 20.0f, 300.0f, 0.6f, 18.0f);
                 shake_ = 0.45f;
@@ -219,27 +201,12 @@ void OrbitHopScreen::checkGoals(bool all) {
     const OrbitStats& s = game_.stats();
     const int stats[kStats] = {game_.height(), s.dust,  s.bestStreak, s.banks,      game_.zone() + 1,
                                s.skips,        s.warps, s.hypers,     game_.score()};
-    if (!all && toastAge_ < ui::kToastSeconds) return;
-    const char* latest = nullptr;
-    while (const char* done = goals_.check(stats, app_.save())) {
-        latest = done;
-        if (!all) break;
-    }
-    if (!latest) return;
-    toast_ = latest;
-    toastAge_ = 0.0f;
-    app_.mixer().play(Sfx::EmberChoice);
+    award(stats, all);
 }
 
 void OrbitHopScreen::tick(float dt) {
-    time_ += dt;
-    toastAge_ += dt;
-    banner_ += dt;
-    fx_.update(dt);
-    shake_ = std::max(0.0f, shake_ - dt);
-    flash_ = std::max(0.0f, flash_ - dt * 1.6f);
+    tickEffects(dt);
     for (float& f : railFlash_) f = std::max(0.0f, f - dt * 3.0f);
-    zoneFade_ = std::min(1.0f, zoneFade_ + dt * 0.6f);
     if (phase_ == Phase::Over) {
         music(0.35f);
         return;
@@ -272,9 +239,7 @@ void OrbitHopScreen::tick(float dt) {
             if (demo) {
                 restart();
             } else {
-                checkGoals(true);
-                recordReach();
-                finishRun(false);  // the death sound stands in for the jingle
+                endRun();
             }
             return;
         }
@@ -366,7 +331,7 @@ void OrbitHopScreen::drawAim(Renderer& r) {
 }
 
 void OrbitHopScreen::drawShip(Renderer& r) {
-    const Color color = orbitart::trailColor(ship(), time_);
+    const Color color = orbitart::trailColor(skin(), time_);
     for (int i = 1; i < kTrail; ++i) {
         const Vec2 a = trail_[(trailHead_ + i - 1) % kTrail];
         const Vec2 b = trail_[(trailHead_ + i) % kTrail];
@@ -375,7 +340,7 @@ void OrbitHopScreen::drawShip(Renderer& r) {
         r.line(a, b, 2.0f + t * (game_.riding() ? 30.0f : 14.0f), color.alpha(t * t * 0.7f));
     }
     const Vec2 at = game_.ship();
-    orbitart::ship(r, ship(), at, game_.velocity(), time_, game_.riding() ? 1.5f : 1.1f);
+    orbitart::ship(r, skin(), at, game_.velocity(), time_, game_.riding() ? 1.5f : 1.1f);
 
     if (game_.flying() && phase_ == Phase::Playing && game_.fuel() < 0.995f) {
         r.arc(at, 40.0f, 5.0f, kPi * 0.2f, kPi * 0.6f, kWhite.alpha(0.15f));
@@ -389,9 +354,7 @@ void OrbitHopScreen::drawWorld(Renderer& r) {
     orbitart::backdrop(r, zone_, zoneFrom_, zoneFade_, camera, time_);
 
     r.push();
-    if (shake_ > 0.0f) {
-        r.translate(app_.rng().range(-32.0f, 32.0f) * shake_, app_.rng().range(-32.0f, 32.0f) * shake_);
-    }
+    shakeScreen(r, 32.0f, shake_);
     r.push();
     r.translate(shift, 0.0f);
     orbitart::rails(r, camera, time_, railFlash_[0], railFlash_[1]);
@@ -439,75 +402,24 @@ void OrbitHopScreen::drawHud(Renderer& r) {
     r.text(TextStyle::Caption, "HYPER", tube.cx(), tube.bottom() + 34.0f, ready ? kPerfect : dim, Align::Center);
     if (ready && phase_ == Phase::Playing) {
         // Steps up while the mission banner has the bottom of the screen.
-        const float y = toast_ && toastAge_ < ui::kToastSeconds ? 870.0f : 970.0f;
+        const float y = toasting() ? 870.0f : 970.0f;
         r.text(TextStyle::Label, "HYPERDRIVE READY \xC2\xB7 press OK", 960.0f, y,
                kPerfect.alpha(0.7f + 0.3f * std::sin(time_ * 8.0f)), Align::Center);
     }
 
-    if (banner_ < 2.2f && phase_ == Phase::Playing) {
-        const float alpha = saturate(banner_ * 5.0f) * saturate((2.2f - banner_) * 3.0f);
-        const float slide = (1.0f - easeOutCubic(banner_ * 3.0f)) * 120.0f;
-        r.text(TextStyle::Caption, bannerTop_, 960.0f - slide, 150.0f, kPerfect.alpha(alpha), Align::Center);
-        r.text(TextStyle::Title, bannerText_, 960.0f + slide, 206.0f, kWhite.alpha(alpha), Align::Center);
-    }
-    ui::goalToast(r, toast_, toastAge_, accent_);
-    if (phase_ == Phase::Playing && launches_ < 4 && toastAge_ >= ui::kToastSeconds) {
+    drawBanners(r);
+    if (phase_ == Phase::Playing && launches_ < 4 && !toasting()) {
         ui::hints(r, 960.0f, 1030.0f, {{"OK", "Launch"}, {"<>", "Thrust in flight"}, {"v", "Reverse orbit"}}, kWhite);
     }
 }
 
-void OrbitHopScreen::drawReady(Renderer& r) {
-    const Rect card = drawTitleCard(r, "Sling between worlds. Outrun the sun.");
-    const float x = card.x + 56.0f;
-    drawBest(r, card, card.y + 298.0f);
-    char text[48];
-    std::snprintf(text, sizeof(text), "%d", app_.save().get("ORBIT_HIGHEST"));
-    ui::stat(r, "TOP PLANET", text, x + 320.0f, card.y + 298.0f, Align::Left, theme::kText, TextStyle::Title);
-
-    goals_.draw(r, app_.save(), x, card.y + 436.0f, card.w - 112.0f, accent_);
-
-    // Choosing a ship, with the next one to unlock.
-    const int done = goals_.completed(app_.save());
-    const Rect box{x, card.y + 612.0f, card.w - 112.0f, 108.0f};
-    r.roundRect(box, 20.0f, theme::kSurfaceHigh);
-    orbitart::ship(r, ship(), {box.x + 76.0f, box.cy()}, fromAngle(-0.5f + std::sin(time_ * 1.5f) * 0.25f), time_, 1.6f);
-    r.text(TextStyle::Label, orbitart::shipName(ship()), box.x + 160.0f, box.y + 38.0f, theme::kText);
-    int next = 0;
-    while (next < orbitart::kShips && done >= kUnlockAt[next]) ++next;
-    if (next < orbitart::kShips) {
-        std::snprintf(text, sizeof(text), "%s: %d more missions", orbitart::shipName(next), kUnlockAt[next] - done);
-    } else {
-        std::snprintf(text, sizeof(text), "Every ship unlocked");
-    }
-    r.text(TextStyle::Caption, text, box.x + 160.0f, box.y + 78.0f, theme::kTextDim);
-    ui::chevron(r, {box.right() - 78.0f, box.cy()}, 18.0f, kPi, accent_);
-    ui::chevron(r, {box.right() - 36.0f, box.cy()}, 18.0f, 0.0f, accent_);
-
-    drawTitleFooter(r, card, "<>", "Ship");
+void OrbitHopScreen::drawSkinPreview(Renderer& r, const Rect& box) {
+    orbitart::ship(r, skin(), {box.x + 76.0f, box.cy()}, fromAngle(-0.5f + std::sin(time_ * 1.5f) * 0.25f), time_,
+                   1.6f);
 }
 
-void OrbitHopScreen::drawOver(Renderer& r) {
-    // Let the wreck be seen before the card covers it.
-    if (phaseTime_ < 0.4f) return;
-    const Rect card = drawModal(r, 800.0f, 720.0f);
-    char text[48];
-    r.text(TextStyle::Heading, ending_, card.cx(), card.y + 92.0f, theme::kText, Align::Center);
-    const float count = easeOutCubic((phaseTime_ - 0.4f) * 1.6f);
-    std::snprintf(text, sizeof(text), "%d", static_cast<int>(game_.score() * count + 0.5f));
-    r.text(TextStyle::Display, text, card.cx(), card.y + 204.0f, accent_, Align::Center);
-    if (newBest_) {
-        r.text(TextStyle::Body, "NEW BEST", card.cx(), card.y + 300.0f, theme::kGold, Align::Center);
-    } else {
-        std::snprintf(text, sizeof(text), "Best %d", best());
-        r.text(TextStyle::Body, text, card.cx(), card.y + 300.0f, theme::kTextDim, Align::Center);
-    }
-    const float left = card.x + 80.0f, third = (card.w - 160.0f) / 3.0f;
-    ui::stat(r, "PLANET", game_.height(), left + third * 0.5f, card.y + 354.0f, Align::Center);
-    ui::stat(r, "STARDUST", game_.stats().dust, left + third * 1.5f, card.y + 354.0f, Align::Center);
-    ui::stat(r, "BEST CHAIN", game_.stats().bestStreak, left + third * 2.5f, card.y + 354.0f, Align::Center);
-    goals_.draw(r, app_.save(), left, card.y + 472.0f, card.w - 160.0f, accent_);
-    ui::goalToast(r, toast_, toastAge_, accent_);
-    if (phaseTime_ >= kRetryDelay) {
-        ui::hints(r, card.cx(), card.bottom() - 52.0f, {{"OK", "Launch again"}, {"BACK", "Title"}});
-    }
+std::array<MissionScreen::Tally, 3> OrbitHopScreen::tallies() const {
+    return {{{"PLANET", std::to_string(game_.height())},
+             {"STARDUST", std::to_string(game_.stats().dust)},
+             {"BEST CHAIN", std::to_string(game_.stats().bestStreak)}}};
 }

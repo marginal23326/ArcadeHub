@@ -173,8 +173,8 @@ void goldenHour(Renderer& r, float altitude, float time, bool ground) {
     const float base = 1000.0f + altitude * 0.4f;
     for (int i = 0; i < 7 && base - 320.0f < H; ++i) {
         const float x = i * 320.0f - 100.0f;
-        const Vec2 peak[3] = {{x - 240.0f, base + 80.0f}, {x, base - 160.0f - hash01(i + 60) * 150.0f}, {x + 240.0f, base + 80.0f}};
-        r.polygon(peak, 3, rgb(0x6B2A58));
+        r.triangle({x - 240.0f, base + 80.0f}, {x, base - 160.0f - hash01(i + 60) * 150.0f}, {x + 240.0f, base + 80.0f},
+                   rgb(0x6B2A58));
     }
 }
 
@@ -285,10 +285,8 @@ void nebula(Renderer& r, float altitude, float time) {
         const float y = wrap(hash01(i + 80) * 1300.0f + altitude * 0.25f, 1300.0f) - 100.0f +
                         std::sin(time * 0.8f + i) * 14.0f;
         const float s = 14.0f + hash01(i + 90) * 26.0f;
-        const Vec2 left[3] = {{x, y - s * 1.7f}, {x, y + s * 1.7f}, {x - s * 0.7f, y}};
-        const Vec2 right[3] = {{x, y - s * 1.7f}, {x + s * 0.7f, y}, {x, y + s * 1.7f}};
-        r.polygon(left, 3, rgb(0xC77BFF).alpha(0.6f));
-        r.polygon(right, 3, rgb(0x7D3FC0).alpha(0.6f));
+        r.triangle({x, y - s * 1.7f}, {x, y + s * 1.7f}, {x - s * 0.7f, y}, rgb(0xC77BFF).alpha(0.6f));
+        r.triangle({x, y - s * 1.7f}, {x + s * 0.7f, y}, {x, y + s * 1.7f}, rgb(0x7D3FC0).alpha(0.6f));
     }
     // A shooting star.
     const float since = std::fmod(time, 3.7f);

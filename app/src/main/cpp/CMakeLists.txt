@@ -13,6 +13,7 @@ set(ARCADEHUB_CORE_SOURCES
     storage/save_data.cpp
     ui/game_screen.cpp
     ui/goals.cpp
+    ui/mission_screen.cpp
     ui/widgets.cpp
     games/hub/hub_screen.cpp
     games/jelly_jar/jelly_art.cpp

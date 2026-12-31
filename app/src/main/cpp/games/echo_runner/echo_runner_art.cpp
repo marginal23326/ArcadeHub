@@ -1,4 +1,5 @@
 #include "games/echo_runner/echo_runner_art.h"
+#include "ui/theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +9,7 @@ namespace {
 
 constexpr float kG = EchoRunnerGame::kGround;
 constexpr float kW = Renderer::kWidth;
-constexpr Color kWhite = rgb(0xFFFFFF);
+using theme::kWhite;
 
 using Kind = EchoObstacle::Kind;
 
@@ -67,11 +68,6 @@ void scroll(float distance, float parallax, float spacing, Fn fn) {
     for (int i = first; i < first + count; ++i) fn(i, i * spacing - offset);
 }
 
-void triangle(Renderer& r, Vec2 a, Vec2 b, Vec2 c, Color color) {
-    const Vec2 p[3] = {a, b, c};
-    r.polygon(p, 3, color);
-}
-
 void diamond(Renderer& r, Vec2 c, float w, float h, Color color) {
     const Vec2 p[4] = {{c.x, c.y - h}, {c.x + w, c.y}, {c.x, c.y + h}, {c.x - w, c.y}};
     r.polygon(p, 4, color);
@@ -117,12 +113,12 @@ void neonHarbor(Renderer& r, const Scene& s, const Palette& p) {
 void crystalCaves(Renderer& r, const Scene& s, const Palette& p) {
     scroll(s.distance, 0.06f, 300.0f, [&](int i, float x) {
         const float h = 130.0f + noise(i, 11) * 200.0f;
-        triangle(r, {x - 120.0f, kG}, {x + 110.0f, kG - h}, {x + 380.0f, kG}, p.far);
-        triangle(r, {x - 60.0f, 0.0f}, {x + 260.0f, 0.0f}, {x + 90.0f, 90.0f + noise(i, 12) * 190.0f}, p.far);
+        r.triangle({x - 120.0f, kG}, {x + 110.0f, kG - h}, {x + 380.0f, kG}, p.far);
+        r.triangle({x - 60.0f, 0.0f}, {x + 260.0f, 0.0f}, {x + 90.0f, 90.0f + noise(i, 12) * 190.0f}, p.far);
     });
     scroll(s.distance, 0.2f, 330.0f, [&](int i, float x) {
         const float len = 70.0f + noise(i, 13) * 150.0f;
-        triangle(r, {x, 0.0f}, {x + 110.0f, 0.0f}, {x + 55.0f, len}, p.near);
+        r.triangle({x, 0.0f}, {x + 110.0f, 0.0f}, {x + 55.0f, len}, p.near);
         const float size = 30.0f + noise(i, 14) * 56.0f;
         const float cx = x + 180.0f;
         const Color c = noise(i, 15) > 0.5f ? p.glow : p.line;
@@ -198,13 +194,13 @@ void stormSpires(Renderer& r, const Scene& s, const Palette& p) {
     });
     scroll(s.distance, 0.1f, 230.0f, [&](int i, float x) {
         const float h = 220.0f + noise(i, 34) * 260.0f;
-        triangle(r, {x, kG}, {x + 52.0f, kG - h}, {x + 104.0f, kG}, p.far);
+        r.triangle({x, kG}, {x + 52.0f, kG - h}, {x + 104.0f, kG}, p.far);
         if (noise(i, 35) > 0.5f) r.ellipse({x + 52.0f, kG - h}, 6.0f, 6.0f, p.line);
     });
     scroll(s.distance, 0.24f, 340.0f, [&](int i, float x) {
         const float h = 100.0f + noise(i, 36) * 170.0f;
         r.rect({x, kG - h, 66.0f, h}, p.near);
-        triangle(r, {x - 8.0f, kG - h}, {x + 33.0f, kG - h - 74.0f}, {x + 74.0f, kG - h}, p.near);
+        r.triangle({x - 8.0f, kG - h}, {x + 33.0f, kG - h - 74.0f}, {x + 74.0f, kG - h}, p.near);
         r.rect({x + 27.0f, kG - h + 20.0f, 12.0f, 22.0f}, p.line.alpha(0.7f));
     });
     for (int i = 0; i < 46; ++i) {
@@ -325,7 +321,7 @@ void hurdle(Renderer& r, const EchoObstacle& o, int zone, float time) {
             r.rect({box.x, box.y + 22, box.w, 8}, gold);
             for (int i = 0; i < 3; ++i) {
                 const float x = box.x + i * box.w / 3.0f;
-                triangle(r, {x, box.y + 24}, {x + box.w / 6.0f, box.y}, {x + box.w / 3.0f, box.y + 24}, gold);
+                r.triangle({x, box.y + 24}, {x + box.w / 6.0f, box.y}, {x + box.w / 3.0f, box.y + 24}, gold);
             }
             r.rect({box.x + 10, box.y + 40, box.w - 20, 6}, dark.alpha(0.6f));
             break;
@@ -381,8 +377,8 @@ void beam(Renderer& r, const EchoObstacle& o, float time) {
     const float w = o.width / teeth;
     for (int i = 0; i < teeth; ++i) {
         const float x = o.x + i * w;
-        triangle(r, {x, bottom - 14.0f}, {x + w, bottom - 14.0f}, {x + w * 0.5f, bottom + 2.0f},
-                 mix(gold, kWhite, 0.4f));
+        r.triangle({x, bottom - 14.0f}, {x + w, bottom - 14.0f}, {x + w * 0.5f, bottom + 2.0f},
+                   mix(gold, kWhite, 0.4f));
     }
 }
 
@@ -392,8 +388,8 @@ void saw(Renderer& r, const EchoObstacle& o, float time) {
     r.light(c, 66.0f, 66.0f, kSolid.alpha(0.35f));
     for (int i = 0; i < 9; ++i) {
         const float a = spin + i * kTau / 9.0f;
-        triangle(r, c + fromAngle(a - 0.3f) * 29.0f, c + fromAngle(a + 0.18f) * 45.0f,
-                 c + fromAngle(a + 0.32f) * 29.0f, mix(kSolid, kWhite, 0.35f));
+        r.triangle(c + fromAngle(a - 0.3f) * 29.0f, c + fromAngle(a + 0.18f) * 45.0f,
+                   c + fromAngle(a + 0.32f) * 29.0f, mix(kSolid, kWhite, 0.35f));
     }
     r.circle(c, 31.0f, kSolid);
     r.circle(c, 17.0f, rgb(0x4A2A08));
@@ -470,7 +466,7 @@ void power(Renderer& r, const EchoObstacle& o, float time) {
     r.circle(c, 33.0f, rgb(0x241B45).alpha(0.92f));
     r.ring(c, 33.0f, 4.0f, kWhite);
     for (int i = 0; i < 3; ++i) r.arc(c, 43.0f, 4.0f, time * 2.0f + i * kTau / 3.0f, 0.9f, kSolid);
-    powerIcon(r, c, static_cast<int>(o.power), 18.0f, kWhite);
+    powerIcon(r, c, o.power, 18.0f, kWhite);
 }
 
 // Joint positions of the runner for a pose.
@@ -637,7 +633,7 @@ void runner(Renderer& r, const Pose& pose, int skin, Color world, float time, fl
         r.roundRect({s.neck.x - 26, s.neck.y - 2, 18, 30}, 6.0f, back);
         const float flame = 18.0f + std::sin(time * 40.0f) * 6.0f + (pose.airborne ? 20.0f : 0.0f);
         const Vec2 nozzle{s.neck.x - 19, s.neck.y + 28};
-        triangle(r, nozzle + Vec2{-6, 0}, nozzle + Vec2{6, 0}, nozzle + Vec2{-10, flame}, look.trim);
+        r.triangle(nozzle + Vec2{-6, 0}, nozzle + Vec2{6, 0}, nozzle + Vec2{-10, flame}, look.trim);
     } else {
         Vec2 from = s.neck + Vec2{-4, 2};
         const Vec2 root = from;
@@ -668,14 +664,14 @@ void runner(Renderer& r, const Pose& pose, int skin, Color world, float time, fl
     if (skin == 2) {
         for (int i = 0; i < 2; ++i) {
             const float x = s.head.x - 10.0f + i * 14.0f;
-            triangle(r, {x - 6, s.head.y - 6}, {x + 1, s.head.y - 28}, {x + 8, s.head.y - 6}, i ? suit : back);
+            r.triangle({x - 6, s.head.y - 6}, {x + 1, s.head.y - 28}, {x + 8, s.head.y - 6}, i ? suit : back);
         }
     }
     r.circle(s.head, head, suit);
     if (skin == 3) r.circle(s.head + Vec2{3, 0}, head - 5.0f, rgb(0x1B2440));
     r.line(s.head + Vec2{1, -2}, s.head + Vec2{head - 2.0f, -2}, 7.0f, world);
     if (skin == 1) {
-        triangle(r, s.head + Vec2{-25, -5}, s.head + Vec2{27, -5}, s.head + Vec2{1, -24}, rgb(0xC9A35B));
+        r.triangle(s.head + Vec2{-25, -5}, s.head + Vec2{27, -5}, s.head + Vec2{1, -24}, rgb(0xC9A35B));
     }
     if (skin == 4) r.ring(s.head + Vec2{0, -22}, 10.0f, 3.0f, look.trim);
     r.pop();
@@ -694,8 +690,8 @@ void afterimage(Renderer& r, const Pose& pose, Color color) {
     r.pop();
 }
 
-void powerIcon(Renderer& r, Vec2 c, int power, float size, Color color) {
-    switch (static_cast<EchoObstacle::Power>(power)) {
+void powerIcon(Renderer& r, Vec2 c, EchoObstacle::Power power, float size, Color color) {
+    switch (power) {
         case EchoObstacle::Power::Shield: {
             const Vec2 p[5] = {{c.x - size * 0.8f, c.y - size * 0.8f}, {c.x + size * 0.8f, c.y - size * 0.8f},
                                {c.x + size * 0.8f, c.y + size * 0.1f}, {c.x, c.y + size},
