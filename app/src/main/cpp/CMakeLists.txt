@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(ARCADEHUB_CORE_SOURCES
     app/app.cpp
     audio/mixer.cpp
+    audio/vorbis.cpp
     gfx/font.cpp
     gfx/renderer.cpp
     storage/save_data.cpp
@@ -48,6 +49,9 @@ set(ARCADEHUB_CORE_SOURCES
     games/snake/snake_maps.cpp
     games/snake/snake_screen.cpp
 )
+
+# Third-party code; its warnings are not ours to fix.
+set_source_files_properties(audio/vorbis.cpp PROPERTIES COMPILE_OPTIONS -w)
 
 # On a PC, build the desktop host instead of the Android library.
 if(NOT ANDROID)

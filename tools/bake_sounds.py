@@ -8,8 +8,8 @@
 Effects are synthesized here. Music and jingles are written here as notes and
 played through the FluidR3 GM instrument samples (MIT licence, see
 assets/licenses). Outputs:
-    app/src/main/assets/sfx/ember/*.wav    16-bit mono PCM, 22050 Hz
-    app/src/main/assets/music/*.wav        IMA ADPCM stereo, 22050 Hz, loops
+    app/src/main/assets/sfx/ember/*.wav    mono, 22050 Hz, IMA ADPCM (see write_effect)
+    app/src/main/assets/music/*.ogg        Ogg Vorbis stereo, 22050 Hz, loops
 """
 import re
 import struct
@@ -1036,6 +1036,10 @@ MUSIC = {"moss": (moss, -21), "crystal": (crystal, -22), "forge": (forge, -20), 
 
 # --- Writing -------------------------------------------------------------------
 
+# An effect stays uncompressed if ADPCM's error comes closer than this to it.
+MIN_SNR_DB = 18.0
+
+
 def write_pcm(path, data, rate, channels):
     path.parent.mkdir(parents=True, exist_ok=True)
     pcm = np.clip(np.round(data * 32767), -32768, 32767).astype("<i2")
@@ -1044,6 +1048,40 @@ def write_pcm(path, data, rate, channels):
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(pcm.tobytes())
+
+
+def ffmpeg(*args):
+    return subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *map(str, args)],
+                          check=True, stdout=subprocess.PIPE).stdout
+
+
+# Keeps encoder versions and random stream ids out of the files.
+BITEXACT = ["-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact"]
+
+
+def write_effect(path, data, rate):
+    """Mono or (frames, 2) float to IMA ADPCM, a quarter of the size of PCM.
+
+    Hissy high-pitched sounds suit it badly; those are left as 16-bit PCM."""
+    channels = 1 if data.ndim == 1 else data.shape[1]
+    write_pcm(path, data, rate, channels)
+    with tempfile.TemporaryDirectory() as tmp:
+        small = Path(tmp) / "a.wav"
+        ffmpeg("-i", path, "-c:a", "adpcm_ima_wav", "-trellis", "5", "-block_size", "256", *BITEXACT, small)
+        a, b = (np.frombuffer(ffmpeg("-i", f, "-f", "s16le", "-"), dtype="<i2").astype(np.float64)
+                for f in (path, small))
+        noise_power = np.sum((a - b[:len(a)]) ** 2)
+        if np.sum(a ** 2) >= noise_power * 10 ** (MIN_SNR_DB / 10):
+            path.write_bytes(small.read_bytes())
+
+
+def write_music(path, data, rate):
+    """(frames, 2) float to Ogg Vorbis."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = Path(tmp) / "a.wav"
+        write_pcm(raw, data, rate, 2)
+        ffmpeg("-i", raw, "-c:a", "libvorbis", "-q:a", "2", *BITEXACT, path)
 
 
 def bake_sound(name):
@@ -1056,7 +1094,7 @@ def bake_sound(name):
     x[-fade_out:] *= np.linspace(1, 0, fade_out)
     x = resample_poly(x, 1, SR // OUT_SR)
     x *= 10 ** (peak / 20) / np.max(np.abs(x))
-    write_pcm(ASSETS / f"sfx/ember/{name}.wav", x, OUT_SR, 1)
+    write_effect(ASSETS / f"sfx/ember/{name}.wav", x, OUT_SR)
 
 
 def bake_music(name):
@@ -1073,19 +1111,13 @@ def bake_music(name):
     body = resample_poly(body, 1, SR // OUT_SR, axis=0)
     body *= 10 ** (level / 20) / np.sqrt(np.mean(body ** 2))
     body = np.tanh(body / 0.9) * 0.9  # rounds off the odd peak
-    path = ASSETS / f"music/{name}.wav"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        raw = Path(tmp) / "a.wav"
-        write_pcm(raw, body, OUT_SR, 2)
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-c:a", "adpcm_ima_wav",
-                        "-fflags", "+bitexact", str(path)], check=True)
+    write_music(ASSETS / f"music/{name}.ogg", body, OUT_SR)
 
 
 def main():
     listed = (ROOT / "app/src/main/cpp/audio/sound_list.h").read_text()
     wanted = set(re.findall(r'"sfx/ember/(\w+)\.wav"', listed))
-    tracks = set(re.findall(r'"music/(\w+)\.wav"', listed))
+    tracks = set(re.findall(r'"music/(\w+)\.ogg"', listed))
     if set(SOUNDS) & set(MUSIC):
         sys.exit(f"effects and tracks share names: {set(SOUNDS) & set(MUSIC)}")
     if wanted != set(SOUNDS) or tracks != set(MUSIC):

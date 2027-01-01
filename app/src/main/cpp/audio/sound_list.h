@@ -118,13 +118,13 @@
 
 // Looping tracks.
 #define ARCADEHUB_MUSIC(X) \
-    X(Moss, "music/moss.wav") \
-    X(Crystal, "music/crystal.wav") \
-    X(Forge, "music/forge.wav") \
-    X(Heart, "music/heart.wav") \
-    X(Boss, "music/boss.wav") \
-    X(Final, "music/final.wav") \
-    X(EchoNeon, "music/arcade/echo_neon.wav")
+    X(Moss, "music/moss.ogg") \
+    X(Crystal, "music/crystal.ogg") \
+    X(Forge, "music/forge.ogg") \
+    X(Heart, "music/heart.ogg") \
+    X(Boss, "music/boss.ogg") \
+    X(Final, "music/final.ogg") \
+    X(EchoNeon, "music/arcade/echo_neon.ogg")
 
 #define ARCADEHUB_SOUND_ID(name, path) name,
 enum class Sfx { ARCADEHUB_SOUNDS(ARCADEHUB_SOUND_ID) Count };

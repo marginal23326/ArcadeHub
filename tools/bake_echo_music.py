@@ -6,19 +6,16 @@
     python3 tools/bake_echo_music.py
 
 Synthesized here (no samples), with the toolkit of bake_sounds.py. Output:
-    app/src/main/assets/music/arcade/echo_neon.wav  IMA ADPCM stereo, 22050 Hz, loops
+    app/src/main/assets/music/arcade/echo_neon.ogg  Ogg Vorbis stereo, 22050 Hz, loops
 """
-import subprocess
-import tempfile
 import zlib
-from pathlib import Path
 
 import numpy as np
 from scipy.signal import resample_poly
 
 import bake_sounds as kit
 from bake_sounds import (ASSETS, OUT_SR, SR, bandpass, env, highpass, lowpass, mix, noise, samples, saw,
-                         square, thump, time, write_pcm)
+                         square, thump, time, write_music)
 
 
 def hz(note):
@@ -122,13 +119,7 @@ def bake(track):
     body = resample_poly(np.vstack([body[-200:], body, body[:200]]), 1, SR // OUT_SR, axis=0)[100:-100]
     body *= 10 ** (-19 / 20) / np.sqrt(np.mean(body ** 2))
     body = np.tanh(body / 0.9) * 0.9
-    path = ASSETS / f"music/arcade/{track.__name__}.wav"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        raw = Path(tmp) / "a.wav"
-        write_pcm(raw, body, OUT_SR, 2)
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-c:a", "adpcm_ima_wav",
-                        "-fflags", "+bitexact", str(path)], check=True)
+    write_music(ASSETS / f"music/arcade/{track.__name__}.ogg", body, OUT_SR)
 
 
 if __name__ == "__main__":

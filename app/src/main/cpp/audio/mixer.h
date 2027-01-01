@@ -3,19 +3,22 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "audio/sound_list.h"
+
+struct stb_vorbis;
 
 // Minimal mixer: one-shot effects plus a looping music track. play(), stop()
 // and music() are called from the game thread and render() from the audio
 // callback; they meet in a lock-free ring buffer and two atomics.
 class Mixer {
 public:
-    // Parses a 16-bit PCM WAV. Call before the audio stream starts.
+    // Parses a WAV, 16-bit PCM or IMA ADPCM. Call before the audio stream starts.
     bool load(Sfx id, const std::vector<uint8_t>& wav);
-    // Takes an IMA ADPCM WAV, which is decoded as it plays.
-    bool loadMusic(Music id, std::vector<uint8_t> wav);
+    // Takes an Ogg Vorbis file, which is decoded as it plays.
+    bool loadMusic(Music id, std::vector<uint8_t> ogg);
 
     void play(Sfx id, float pitch = 1.0f, float volume = 1.0f);
     void stop(Sfx id);  // Sfx::Count stops every effect
@@ -44,18 +47,22 @@ private:
         int gain = 0;  // Q8
     };
 
-    struct Track {
-        std::vector<uint8_t> file;
-        size_t data = 0;  // offset of the first block
-        int channels = 2, rate = 22050, blockBytes = 0, blockFrames = 0;
-        uint32_t frames = 0;  // length of the loop
+    struct CloseVorbis {
+        void operator()(stb_vorbis* decoder) const;
     };
-    // A track being played: two decoded frames to interpolate between, and
-    // the decoder's place in the file.
+    struct Track {
+        std::vector<uint8_t> file;  // the decoder reads from this
+        std::unique_ptr<stb_vorbis, CloseVorbis> decoder;
+        int rate = 22050;
+    };
+    // A track being played: two decoded frames to interpolate between, and a
+    // block of stereo frames read ahead of them. The decoder's place in the file
+    // is kept by the track, which only ever belongs to one deck at a time.
     struct Deck {
+        static constexpr int kBlock = 256;
         const Track* track = nullptr;
-        uint32_t frame = 0;  // next frame to decode
-        int predictor[2] = {}, index[2] = {};
+        int16_t block[kBlock * 2] = {};
+        int at = 0, count = 0;  // frames of the block used and held
         int previous[2] = {}, next[2] = {};
         double fraction = 0.0;
         float gain = 0.0f;
@@ -68,7 +75,7 @@ private:
     void startVoice(const Command& command);
     void startDecks();
     void mixMusic(int32_t* mixed, int count, int outputRate);
-    static void decode(Deck& deck);
+    static void advance(Deck& deck);
 
     Sound sounds_[static_cast<int>(Sfx::Count)];
     Command queue_[kQueueSize]{};

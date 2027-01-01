@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "audio/vorbis.h"
+
 namespace {
 
 uint32_t readU32(const uint8_t* p) {
@@ -59,40 +61,78 @@ constexpr int kImaStep[89] = {
     12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
 constexpr int kImaIndex[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
 
+// Decodes an IMA ADPCM WAV to interleaved samples.
+std::vector<int16_t> decodeAdpcm(const std::vector<uint8_t>& file, const Wav& wav) {
+    const int channels = wav.channels;
+    if (wav.blockBytes <= 4 * channels) return {};
+    const int blockFrames = (wav.blockBytes - 4 * channels) * 2 / channels + 1;
+    const uint32_t stored = static_cast<uint32_t>(wav.size / wav.blockBytes) * blockFrames;
+    const uint32_t frames = wav.frames ? std::min(wav.frames, stored) : stored;
+
+    std::vector<int16_t> samples(static_cast<size_t>(frames) * channels);
+    int predictor[2] = {}, index[2] = {};
+    for (uint32_t frame = 0; frame < frames; ++frame) {
+        const uint8_t* block =
+            file.data() + wav.data + static_cast<size_t>(frame / blockFrames) * wav.blockBytes;
+        const int at = static_cast<int>(frame % blockFrames);
+        for (int c = 0; c < channels; ++c) {
+            if (at == 0) {  // each block opens with a whole sample
+                predictor[c] = static_cast<int16_t>(readU16(block + 4 * c));
+                index[c] = std::min<int>(block[4 * c + 2], 88);
+            } else {
+                // Then nibbles, eight samples of one channel at a time.
+                const int n = at - 1;
+                const uint8_t byte = block[4 * channels * (1 + n / 8) + 4 * c + n % 8 / 2];
+                const int nibble = n % 2 ? byte >> 4 : byte & 15;
+                const int step = kImaStep[index[c]];
+                // Rounded as ffmpeg's encoder predicts it; rounding term by term
+                // drifts away from the recording within a block.
+                const int delta = (2 * (nibble & 7) + 1) * step >> 3;
+                predictor[c] = std::max(
+                    -32768, std::min(32767, predictor[c] + (nibble & 8 ? -delta : delta)));
+                index[c] = std::max(0, std::min(88, index[c] + kImaIndex[nibble & 7]));
+            }
+            samples[static_cast<size_t>(frame) * channels + c] = static_cast<int16_t>(predictor[c]);
+        }
+    }
+    return samples;
+}
+
 constexpr float kMusicGain = 0.7f;
 constexpr float kFadeSeconds = 1.2f;
 
 }  // namespace
 
 bool Mixer::load(Sfx id, const std::vector<uint8_t>& file) {
+    constexpr int kPcm = 1, kImaAdpcm = 0x11;
     Wav wav;
-    if (!parseWav(file, wav) || wav.format != 1 || wav.bits != 16) return false;
+    if (!parseWav(file, wav)) return false;
     Sound sound;
     sound.channels = wav.channels;
     sound.rate = wav.rate;
-    sound.samples.resize(wav.size / sizeof(int16_t));
-    std::memcpy(sound.samples.data(), file.data() + wav.data, sound.samples.size() * sizeof(int16_t));
+    if (wav.format == kPcm && wav.bits == 16) {
+        sound.samples.resize(wav.size / sizeof(int16_t));
+        std::memcpy(sound.samples.data(), file.data() + wav.data,
+                    sound.samples.size() * sizeof(int16_t));
+    } else if (wav.format == kImaAdpcm) {
+        sound.samples = decodeAdpcm(file, wav);
+    }
     if (sound.samples.empty()) return false;
     sounds_[static_cast<int>(id)] = std::move(sound);
     return true;
 }
 
+void Mixer::CloseVorbis::operator()(stb_vorbis* decoder) const { stb_vorbis_close(decoder); }
+
 bool Mixer::loadMusic(Music id, std::vector<uint8_t> file) {
-    constexpr int kImaAdpcm = 0x11;
-    Wav wav;
-    if (!parseWav(file, wav) || wav.format != kImaAdpcm || wav.blockBytes <= 4 * wav.channels) {
-        return false;
-    }
+    if (file.empty()) return false;
     Track track;
-    track.data = wav.data;
-    track.channels = wav.channels;
-    track.rate = wav.rate;
-    track.blockBytes = wav.blockBytes;
-    track.blockFrames = (wav.blockBytes - 4 * wav.channels) * 2 / wav.channels + 1;
-    const uint32_t stored = static_cast<uint32_t>(wav.size / wav.blockBytes) * track.blockFrames;
-    track.frames = wav.frames ? std::min(wav.frames, stored) : stored;
-    if (track.frames == 0) return false;
     track.file = std::move(file);
+    int error = 0;
+    track.decoder.reset(stb_vorbis_open_memory(track.file.data(), static_cast<int>(track.file.size()),
+                                               &error, nullptr));
+    if (!track.decoder) return false;
+    track.rate = static_cast<int>(stb_vorbis_get_info(track.decoder.get()).sample_rate);
     tracks_[static_cast<int>(id)] = std::move(track);
     return true;
 }
@@ -115,41 +155,31 @@ void Mixer::push(const Command& command) {
     head_.store(head + 1, std::memory_order_release);
 }
 
-// Decodes the next frame of an IMA ADPCM stream into deck.next, looping.
-void Mixer::decode(Deck& deck) {
-    const Track& track = *deck.track;
-    if (deck.frame >= track.frames) deck.frame = 0;
-    const int channels = track.channels;
-    const uint8_t* block = track.file.data() + track.data +
-                           static_cast<size_t>(deck.frame / track.blockFrames) * track.blockBytes;
-    const int at = static_cast<int>(deck.frame % track.blockFrames);
-    for (int c = 0; c < channels; ++c) {
-        if (at == 0) {  // each block opens with a whole sample
-            deck.predictor[c] = static_cast<int16_t>(readU16(block + 4 * c));
-            deck.index[c] = std::min<int>(block[4 * c + 2], 88);
-        } else {
-            // Then nibbles, eight samples of one channel at a time.
-            const int n = at - 1;
-            const uint8_t byte = block[4 * channels * (1 + n / 8) + 4 * c + n % 8 / 2];
-            const int nibble = n % 2 ? byte >> 4 : byte & 15;
-            const int step = kImaStep[deck.index[c]];
-            int delta = step >> 3;
-            if (nibble & 4) delta += step;
-            if (nibble & 2) delta += step >> 1;
-            if (nibble & 1) delta += step >> 2;
-            deck.predictor[c] = std::max(
-                -32768, std::min(32767, deck.predictor[c] + (nibble & 8 ? -delta : delta)));
-            deck.index[c] = std::max(0, std::min(88, deck.index[c] + kImaIndex[nibble & 7]));
+// Moves a deck on by one frame, looping. A mono track comes out on both sides.
+void Mixer::advance(Deck& deck) {
+    if (deck.at == deck.count) {
+        stb_vorbis* decoder = deck.track->decoder.get();
+        const auto read = [&] {
+            return stb_vorbis_get_samples_short_interleaved(decoder, 2, deck.block, Deck::kBlock * 2);
+        };
+        deck.at = 0;
+        deck.count = read();
+        if (deck.count == 0) {  // the end: round again
+            stb_vorbis_seek_start(decoder);
+            deck.count = read();
         }
-        deck.previous[c] = deck.next[c];
-        deck.next[c] = deck.predictor[c];
+        if (deck.count == 0) return;  // unreadable: hold the last frame
     }
-    ++deck.frame;
+    for (int c = 0; c < 2; ++c) {
+        deck.previous[c] = deck.next[c];
+        deck.next[c] = deck.block[deck.at * 2 + c];
+    }
+    ++deck.at;
 }
 
 void Mixer::startDecks() {
     const int wanted = wantedTrack_.load(std::memory_order_relaxed);
-    const Track* track = wanted < static_cast<int>(Music::Count) && !tracks_[wanted].file.empty()
+    const Track* track = wanted < static_cast<int>(Music::Count) && tracks_[wanted].decoder
                              ? &tracks_[wanted]
                              : nullptr;
     if (decks_[deck_].track == track) return;
@@ -157,6 +187,7 @@ void Mixer::startDecks() {
     if (decks_[deck_].track == track) return;  // still fading out: pick it back up
     decks_[deck_] = Deck{};
     decks_[deck_].track = track;
+    if (track) stb_vorbis_seek_start(track->decoder.get());
 }
 
 void Mixer::mixMusic(int32_t* mixed, int count, int outputRate) {
@@ -174,13 +205,12 @@ void Mixer::mixMusic(int32_t* mixed, int count, int outputRate) {
         }
         const int gain = static_cast<int>(deck.gain * 256.0f);
         const double step = static_cast<double>(deck.track->rate) / outputRate;
-        const int right = deck.track->channels - 1;
         for (int i = 0; i < count; ++i) {
-            for (; deck.fraction >= 1.0; deck.fraction -= 1.0) decode(deck);
+            for (; deck.fraction >= 1.0; deck.fraction -= 1.0) advance(deck);
             const int blend = static_cast<int>(deck.fraction * 256.0);
             for (int side = 0; side < 2; ++side) {
-                const int c = side ? right : 0;
-                const int sample = deck.previous[c] + (deck.next[c] - deck.previous[c]) * blend / 256;
+                const int sample =
+                    deck.previous[side] + (deck.next[side] - deck.previous[side]) * blend / 256;
                 mixed[i * 2 + side] += sample * gain / 256;
             }
             deck.fraction += step;

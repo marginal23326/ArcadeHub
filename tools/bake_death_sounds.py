@@ -5,7 +5,7 @@
     python3 tools/bake_death_sounds.py
 
 Synthesized here with the toolkit of bake_sounds.py. Output:
-    app/src/main/assets/sfx/arcade/*.wav    16-bit mono PCM, 22050 Hz
+    app/src/main/assets/sfx/arcade/*.wav    mono, 22050 Hz, as bake_sounds.write_effect
 """
 import zlib
 
@@ -15,7 +15,7 @@ from scipy.signal import resample_poly
 import bake_sounds as kit
 from bake_sounds import (ASSETS, OUT_SR, SR, bell, drive, env, grains, highpass, lowpass, mix,
                          moving_band, noise, reverb, samples, saw, sine, square, swell, thump,
-                         write_pcm)
+                         write_effect)
 
 
 def echoes(x, delay, count, fall, tone):
@@ -90,7 +90,7 @@ def main():
         x[-fade:] *= np.linspace(1, 0, fade)
         x = resample_poly(x, 1, SR // OUT_SR)
         x *= 10 ** (-4.5 / 20) / np.max(np.abs(x))
-        write_pcm(ASSETS / f"sfx/arcade/{name}.wav", x, OUT_SR, 1)
+        write_effect(ASSETS / f"sfx/arcade/{name}.wav", x, OUT_SR)
         print(f"{name}: {len(x) / OUT_SR:.2f} s, rms {20 * np.log10(np.sqrt(np.mean(x ** 2))):.1f} dB")
 
 
