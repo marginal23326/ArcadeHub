@@ -30,14 +30,72 @@ set(ARCADEHUB_CORE_SOURCES
     games/echo_runner/echo_runner_screen.cpp
     games/emberdeep/ember_art.cpp
     games/emberdeep/ember_boss.cpp
-    games/emberdeep/ember_boss_art.cpp
+    games/emberdeep/boss_art/bramble.cpp
+    games/emberdeep/boss_art/bramble_hazards.cpp
+    games/emberdeep/boss_art/prism.cpp
+    games/emberdeep/boss_art/prism_hazards.cpp
+    games/emberdeep/boss_art/forge.cpp
+    games/emberdeep/boss_art/forge_hazards.cpp
+    games/emberdeep/boss_art/moth.cpp
+    games/emberdeep/boss_art/moth_hazards.cpp
+    games/emberdeep/boss_art/snuffer.cpp
+    games/emberdeep/boss_art/snuffer_hazards.cpp
+    games/emberdeep/boss_art/draw.cpp
     games/emberdeep/ember_combat.cpp
-    games/emberdeep/ember_game.cpp
+    games/emberdeep/game/catalog.cpp
+    games/emberdeep/game/run.cpp
+    games/emberdeep/game/save.cpp
+    games/emberdeep/game/testing.cpp
+    games/emberdeep/game/input.cpp
+    games/emberdeep/game/movement.cpp
+    games/emberdeep/game/powers.cpp
+    games/emberdeep/game/health.cpp
+    games/emberdeep/game/interact.cpp
+    games/emberdeep/game/trials.cpp
+    games/emberdeep/game/travel.cpp
+    games/emberdeep/game/upgrades.cpp
+    games/emberdeep/game/update.cpp
     games/emberdeep/ember_icons.cpp
-    games/emberdeep/ember_scenery.cpp
-    games/emberdeep/ember_screen.cpp
+    games/emberdeep/ember_reach.cpp
+    games/emberdeep/scenery/tiles.cpp
+    games/emberdeep/scenery/undergrowth.cpp
+    games/emberdeep/scenery/surfaces.cpp
+    games/emberdeep/scenery/ledges.cpp
+    games/emberdeep/scenery/hazards.cpp
+    games/emberdeep/scenery/backdrop.cpp
+    games/emberdeep/scenery/land_moss.cpp
+    games/emberdeep/scenery/land_fens.cpp
+    games/emberdeep/scenery/land_sky.cpp
+    games/emberdeep/scenery/land_cistern.cpp
+    games/emberdeep/scenery/land_crystal.cpp
+    games/emberdeep/scenery/land_forge.cpp
+    games/emberdeep/scenery/land_heart.cpp
+    games/emberdeep/screen/run.cpp
+    games/emberdeep/screen/input.cpp
+    games/emberdeep/screen/events.cpp
+    games/emberdeep/screen/audio.cpp
+    games/emberdeep/screen/update.cpp
+    games/emberdeep/screen/world.cpp
+    games/emberdeep/screen/effects.cpp
+    games/emberdeep/screen/menus.cpp
+    games/emberdeep/screen/map.cpp
+    games/emberdeep/screen/hud.cpp
+    games/emberdeep/screen/cards.cpp
+    games/emberdeep/screen/choices.cpp
+    games/emberdeep/screen/pause.cpp
     games/emberdeep/ember_sprites.cpp
     games/emberdeep/ember_world.cpp
+    games/emberdeep/worldgen/builder.cpp
+    games/emberdeep/worldgen/creatures.cpp
+    games/emberdeep/worldgen/drafts.cpp
+    games/emberdeep/worldgen/features.cpp
+    games/emberdeep/worldgen/furnish.cpp
+    games/emberdeep/worldgen/hazards.cpp
+    games/emberdeep/worldgen/joins.cpp
+    games/emberdeep/worldgen/layout.cpp
+    games/emberdeep/worldgen/proof.cpp
+    games/emberdeep/worldgen/rooms.cpp
+    games/emberdeep/worldgen/ways.cpp
     games/orbit_hop/orbit_hop_art.cpp
     games/orbit_hop/orbit_hop_game.cpp
     games/orbit_hop/orbit_hop_screen.cpp

@@ -15,6 +15,8 @@ void drawArtIcon(Renderer& r, Art art, Vec2 center, float size, float time);
 void drawAbilityIcon(Renderer& r, Ability ability, Vec2 center, float size, float time);
 // What a chest or shrine holds. Loot::Perk is the "pick an upgrade" badge.
 void drawLootIcon(Renderer& r, Loot loot, Vec2 center, float size, float time);
+void drawRelicIcon(Renderer& r, Relic relic, Vec2 center, float size, float time);
+void drawWickIcon(Renderer& r, Vec2 center, float size, float time);
 
 void drawUpBadge(Renderer& r, Vec2 center, float radius);
 void drawLanternIcon(Renderer& r, Vec2 center, float size, float time);

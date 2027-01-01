@@ -91,4 +91,15 @@ void stat(Renderer& r, std::string_view label, int value, float x, float y, Alig
     stat(r, label, text, x, y, align, valueColor, style);
 }
 
+void clockText(char* out, size_t size, float seconds) {
+    const int t = static_cast<int>(seconds);
+    if (t >= 3600) std::snprintf(out, size, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60);
+    else std::snprintf(out, size, "%d:%02d", t / 60, t % 60);
+}
+
+void bestTimeText(char* out, size_t size, int milliseconds) {
+    if (milliseconds > 0) clockText(out, size, milliseconds / 1000.0f);
+    else std::snprintf(out, size, "--:--");
+}
+
 }  // namespace ui

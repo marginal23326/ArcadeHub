@@ -8,6 +8,7 @@
 #include "games/block_stack/stack_scenery.h"
 #include "games/echo_runner/echo_runner_art.h"
 #include "games/emberdeep/ember_art.h"
+#include "games/emberdeep/ember_icons.h"
 #include "games/jelly_jar/jelly_art.h"
 #include "games/orbit_hop/orbit_hop_art.h"
 #include "ui/widgets.h"
@@ -25,7 +26,7 @@ struct Entry {
 };
 
 constexpr Entry kEntries[] = {
-    {ScreenId::Emberdeep, "Emberdeep", "Explore the living caves", theme::kEmberdeep, "DEEP_BEST"},
+    {ScreenId::Emberdeep, "Emberdeep", "Explore the living caves", theme::kEmberdeep, "DEEP_BEST_TIME"},
     {ScreenId::JellyJar, "Jelly Jar", "Merge twins into giant jellies", theme::kJellyJar,
      "JELLY_HIGHSCORE"},
     {ScreenId::BlockStack, "Block Stack", "Build it high and straight", theme::kBlockStack,
@@ -53,36 +54,85 @@ void drawJellyArt(Renderer& r, float time) {
     jelly::draw(r, {20, -116 + hop * 22.0f}, 44, 3, face);
 }
 
-void drawEmberArt(Renderer& r, float time) {
-    const ember::Biome& cave = ember::biome(0);
-    r.glow({-30.0f, 20.0f}, 170.0f, theme::kEmberdeep.alpha(0.35f));
-    r.rect({-160.0f, 96.0f, 320.0f, 56.0f}, cave.rock);
-    r.rect({-160.0f, 96.0f, 320.0f, 10.0f}, cave.edge);
-    r.roundRect({52.0f, -28.0f, 108.0f, 18.0f}, 9.0f, cave.edge);
-    for (int i = 0; i < 4; ++i) {
-        const float x = -150.0f + i * 92.0f;
-        const Vec2 rock[3] = {{x, -150.0f}, {x + 54.0f, -150.0f}, {x + 27.0f, -100.0f + (i % 2) * 28.0f}};
-        r.polygon(rock, 3, cave.rock);
-    }
-    ember::HeroPose pose;
-    r.push();
-    r.translate(-56.0f, 96.0f - std::fabs(std::sin(time * 2.4f)) * 30.0f);
-    r.scale(1.5f, {0.0f, 0.0f});
-    ember::drawHero(r, {0.0f, 0.0f}, pose, time);
-    r.pop();
-    Enemy foe;
-    foe.foe = Foe::Flyer;
-    foe.position = {1.7f, -1.35f + std::sin(time * 3.0f) * 0.12f};
-    foe.facing = -1;
-    ember::drawFoe(r, foe, 1, time);
-}
-
 // Fills the card's art panel with a game's sky, keeping its rounded corners.
 void drawSky(Renderer& r, Color top, Color bottom) {
     const Rect panel{-354.0f, -164.0f, 708.0f, 328.0f};
     r.roundRect(panel, 25.0f, top);
     r.roundRect({panel.x, panel.bottom() - 64.0f, panel.w, 64.0f}, 25.0f, bottom);
     r.verticalGradient({panel.x, -100.0f, panel.w, panel.bottom() - 25.0f + 100.0f}, top, bottom);
+}
+
+// The little candle standing up to the Bramble Matron, the first guardian met.
+// The later ones are left for the player to discover.
+void drawEmberArt(Renderer& r, float time) {
+    constexpr Color kFire = rgb(0xFF7A30), kFireHot = rgb(0xFFD36B);
+    const ember::Biome& moss = ember::biome(0);
+    drawSky(r, shade(moss.sky, 0.6f), moss.haze);
+
+    // Far trunks, then the roof of the cave and what hangs from it.
+    for (const float x : {-292.0f, -72.0f, 30.0f, 310.0f}) {
+        const Vec2 trunk[4] = {{x - 24.0f, -140.0f}, {x + 24.0f, -140.0f}, {x + 14.0f, 120.0f}, {x - 16.0f, 120.0f}};
+        r.polygon(trunk, 4, moss.sky.alpha(0.85f));
+    }
+    r.roundRect({-354.0f, -164.0f, 708.0f, 50.0f}, 25.0f, moss.rock);
+    r.rect({-354.0f, -139.0f, 708.0f, 12.0f}, moss.rock);
+    for (int i = 0; i < 11; ++i) {
+        const float x = -330.0f + i * 60.0f, drop = 14.0f + (i * 37) % 34;
+        const Vec2 leaf[3] = {{x, -128.0f}, {x + 58.0f, -128.0f},
+                              {x + 27.0f + std::sin(time * 1.4f + i) * 4.0f, -128.0f + drop}};
+        r.polygon(leaf, 3, i % 2 ? moss.leafDark : moss.rock);
+    }
+
+    r.light({-172.0f, 20.0f}, 176.0f, 142.0f, kFire.alpha(0.4f));
+
+    Boss boss;
+    boss.index = 0;  // the Matron
+    boss.state = 1;
+    boss.hp = boss.maxHp = 1.0f;
+    boss.radius = 1.22f;
+    boss.position = {143.0f / ember::kTile, 104.0f / ember::kTile - boss.radius};
+    ember::drawBoss(r, boss, {-3.0f, 0.5f}, 2.0f, time);
+
+    // The floor and its grass.
+    r.roundRect({-354.0f, 100.0f, 708.0f, 64.0f}, 25.0f, moss.rock);
+    r.rect({-354.0f, 100.0f, 708.0f, 30.0f}, moss.rock);
+    r.rect({-354.0f, 100.0f, 708.0f, 9.0f}, moss.edge);
+    for (int i = 0; i < 16; ++i) {
+        const float x = -322.0f + i * 27.0f;
+        const Vec2 blade[3] = {{x - 6.0f, 103.0f}, {x + std::sin(time * 2.0f + i) * 3.0f, 86.0f - (i % 3) * 5.0f},
+                               {x + 6.0f, 103.0f}};
+        r.polygon(blade, 3, moss.leafTip);
+    }
+    ember::drawLanternIcon(r, {-306.0f, 72.0f}, 62.0f, time);
+    ember::drawGem(r, {-50.0f, 128.0f}, 30.0f);
+    ember::drawGem(r, {-16.0f, 137.0f}, 22.0f);
+
+    // Flames flying at the bloom.
+    for (int i = 0; i < 3; ++i) {
+        const float t = std::fmod(time * 0.9f + i / 3.0f, 1.0f);
+        Projectile bolt;
+        bolt.position = {(-112.0f + 190.0f * t) / ember::kTile, (34.0f - std::sin(t * 3.14159f) * 46.0f) / ember::kTile};
+        bolt.velocity = {14.0f, std::cos(t * 3.14159f) * -9.0f};
+        bolt.radius = 0.22f;
+        r.push();
+        r.fade(saturate(std::min(t, 1.0f - t) * 6.0f));
+        ember::drawProjectile(r, bolt, time);
+        r.pop();
+    }
+
+    ember::HeroPose pose;
+    pose.flare = true;
+    r.push();
+    r.translate(-178.0f, 100.0f);
+    r.scale(2.1f, {0.0f, 0.0f});
+    ember::drawHero(r, {0.0f, 0.0f}, pose, time);
+    r.pop();
+
+    for (int i = 0; i < 12; ++i) {  // embers and fireflies on the air
+        const float t = std::fmod(time * 0.22f + i * 0.618f, 1.0f);
+        const float x = -300.0f + std::fmod(i * 97.0f, 330.0f) + std::sin(time * 1.7f + i) * 8.0f;
+        r.circle({x, 90.0f - t * 190.0f}, 2.0f + (i % 3), (i % 2 ? moss.glow : kFireHot).alpha(0.9f * (1.0f - t)));
+    }
 }
 
 void drawStackArt(Renderer& r, float time) {
@@ -338,7 +388,14 @@ void HubScreen::drawCard(Renderer& r, int index) {
     r.text(TextStyle::Caption, entry.tagline, card.x + 28, card.y + 334, theme::kTextDim);
     char text[32];
     if (entry.bestKey) {
-        std::snprintf(text, sizeof(text), "Best %d", app_.save().get(entry.bestKey));
+        const int best = app_.save().get(entry.bestKey);
+        if (entry.screen == ScreenId::Emberdeep) {  // a time, not points
+            char time[24];
+            ui::bestTimeText(time, sizeof(time), best);
+            std::snprintf(text, sizeof(text), "Best %s", time);
+        } else {
+            std::snprintf(text, sizeof(text), "Best %d", best);
+        }
         r.text(TextStyle::Body, text, card.right() - 28, card.y + 290, entry.accent, Align::Right);
     }
 

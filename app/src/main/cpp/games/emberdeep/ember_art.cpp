@@ -18,10 +18,19 @@ constexpr Color kGlim = rgb(0x8FF3E0);
 constexpr Color kThreat = rgb(0xFF5C74);
 constexpr Color kWhite = rgb(0xFFFFFF);
 
-const Biome kBiomes[World::kRegions + 1] = {
+const Biome kBiomes[kRegionCount] = {
     {"Mosswood Hollows", rgb(0x153A34), rgb(0x22544A), rgb(0x13271E), rgb(0x081410), rgb(0x78C24C),
      rgb(0xB5EE7A), rgb(0x2B4A2E), rgb(0x050C0A), rgb(0x1C4527), rgb(0x3D8A3C), rgb(0xA6E05C),
      rgb(0xF3ECFF), rgb(0xFF93C0), rgb(0x7DF5C8), rgb(0x2F6A55), rgb(0xC8FFB0)},
+    {"Glowcap Fens", rgb(0x251B3D), rgb(0x3F2F62), rgb(0x1F1832), rgb(0x0E0A18), rgb(0xC77DB8),
+     rgb(0xF2B8E8), rgb(0x3D2E52), rgb(0x08060F), rgb(0x2C2650), rgb(0x54508C), rgb(0x8FE6D0),
+     rgb(0xFFB0E0), rgb(0xFF6FB5), rgb(0x8FFFE0), rgb(0x57407C), rgb(0xE0B0FF)},
+    {"Skyroot Heights", rgb(0x4F7FB0), rgb(0x7DAACE), rgb(0x364257), rgb(0x1C2232), rgb(0xD8E6B0),
+     rgb(0xFFF6D8), rgb(0x55667E), rgb(0x1C2334), rgb(0x3F5F62), rgb(0x6E9C84), rgb(0xD2E69C),
+     rgb(0xFFE6A0), rgb(0xFFB36B), rgb(0xFFF2C0), rgb(0xBFDDEE), rgb(0xFFF4D0)},
+    {"Sunken Halls", rgb(0x0F2C34), rgb(0x1F4A52), rgb(0x1A2B31), rgb(0x0A1317), rgb(0x6FB3B0),
+     rgb(0xA8E0D8), rgb(0x30505A), rgb(0x050C10), rgb(0x16363C), rgb(0x2C6668), rgb(0x8AD8C8),
+     rgb(0xBFF6FF), rgb(0x5FD0E0), rgb(0x7FE8FF), rgb(0x1F5862), rgb(0x9FF0F0)},
     {"Crystal Veins", rgb(0x131C42), rgb(0x263670), rgb(0x191F47), rgb(0x0C1028), rgb(0x7F9BFF),
      rgb(0x86E6FF), rgb(0x333E7C), rgb(0x060817), rgb(0x222C62), rgb(0x4A66C4), rgb(0xA8E6FF),
      rgb(0x86E6FF), rgb(0xD59CFF), rgb(0x6FD8FF), rgb(0x2C3F80), rgb(0x9FC8FF)},
@@ -45,7 +54,7 @@ void eyes(Renderer& r, Vec2 at, float gap, float size, float look, Color color) 
 
 }  // namespace
 
-const Biome& biome(int region) { return kBiomes[std::max(0, std::min(region, World::kRegions))]; }
+const Biome& biome(int region) { return kBiomes[std::max(0, std::min(region, kRegionCount - 1))]; }
 
 // --- Scenery -------------------------------------------------------------------
 
@@ -69,11 +78,302 @@ void drawHeart(Renderer& r, Vec2 c, float size, Color color) {
              {c.x, c.y + s * 0.95f}, color);
 }
 
+namespace {
+
+// The wind of the Heights: a fan in the floor, and everything it throws up.
+void drawDrafts(Renderer& r, const World& world, Vec2 camera, float time) {
+    constexpr Color kAir = rgb(0xF4FCFF), kIron = rgb(0x4B5A6E), kIronLit = rgb(0x7B8EA6), kBrassRim = rgb(0xD9A94F);
+    const float viewTop = camera.y * T, viewBottom = viewTop + Renderer::kHeight;
+    for (const Draft& d : world.drafts()) {
+        if (d.x + 2.0f < camera.x - 2.0f || d.x > camera.x + Renderer::kWidth / T + 2.0f) continue;
+        const float cx = (d.x + 1.0f) * T, floor = (d.floor + 1.0f) * T, rim = floor - 34.0f;
+        const float top = d.top * T, tall = rim - top;
+        if (floor < viewTop - 64.0f || top > viewBottom + 64.0f) continue;
+
+        // The body of the gust, thinning as it climbs.
+        for (float half : {64.0f, 36.0f}) {
+            const Vec2 q[4] = {{cx - half - 8.0f, top}, {cx + half + 8.0f, top}, {cx + half - 6.0f, rim}, {cx - half + 6.0f, rim}};
+            const Color c[4] = {kAir.alpha(0.0f), kAir.alpha(0.0f), kAir.alpha(0.17f), kAir.alpha(0.17f)};
+            r.shadedQuad(q, c);
+        }
+        // Streaks run the whole height, each on its own path.
+        const int streaks = static_cast<int>(tall / 30.0f) + 4;
+        for (int i = 0; i < streaks; ++i) {
+            const float lane = std::fmod(i * 0.618f, 1.0f) - 0.5f;
+            const float t = std::fmod(time * (330.0f + 90.0f * std::fmod(i * 0.41f, 1.0f)) / tall + i * 0.754877f, 1.0f);
+            const float y = rim - t * tall;
+            const float length = std::min({46.0f, y - top, rim - y + 14.0f});
+            if (length < 4.0f || y < viewTop - 60.0f || y > viewBottom + 60.0f) continue;
+            auto bend = [&](float at) { return cx + lane * 104.0f + std::sin(at * 0.028f + time * 2.0f + i) * 7.0f; };
+            const float alpha = 0.75f * std::sqrt(std::max(0.0f, std::sin(t * kPi)));
+            r.line({bend(y), y}, {bend(y - length * 0.5f), y - length * 0.5f}, 2.0f, kAir.alpha(alpha * 0.5f));
+            r.line({bend(y - length * 0.5f), y - length * 0.5f}, {bend(y - length), y - length}, 3.5f, kAir.alpha(alpha));
+        }
+        // Curls of air, and leaves caught up in it.
+        for (int i = 0; i < 3; ++i) {
+            const float t = std::fmod(time * 180.0f / tall + i / 3.0f + d.x * 0.13f, 1.0f);
+            const Vec2 at{cx + std::sin(t * 17.0f + i * 2.0f) * 34.0f, rim - t * tall};
+            const float alpha = std::sin(t * kPi);
+            r.arc({cx + (i - 1) * 24.0f, rim - std::fmod(t + 0.5f, 1.0f) * tall}, 13.0f, 3.0f, time * 5.0f + i, 4.0f,
+                  kAir.alpha(0.5f * std::sin(std::fmod(t + 0.5f, 1.0f) * kPi)), true);
+            r.ellipse(at, 9.0f, 4.5f, rgb(0x8FCB6A).alpha(alpha), time * 4.0f + i * 2.1f);
+        }
+
+        // The fan: an iron well in the floor with a brass rim and turning blades.
+        const Vec2 base[4] = {{cx - 66.0f, rim + 2.0f}, {cx + 66.0f, rim + 2.0f}, {cx + 74.0f, floor}, {cx - 74.0f, floor}};
+        r.polygon(base, 4, kIron);
+        for (int i = -2; i <= 2; ++i) r.roundRect({cx + i * 25.0f - 6.0f, rim + 12.0f, 12.0f, 16.0f}, 4.0f, kInk.alpha(0.75f));
+        for (float side : {-1.0f, 1.0f}) r.ellipse({cx + side * 63.0f, floor - 7.0f}, 4.0f, 4.0f, kIronLit);
+        r.ellipse({cx, rim + 1.0f}, 68.0f, 13.0f, kBrassRim);
+        r.ellipse({cx, rim}, 60.0f, 10.0f, kInk);
+        for (int i = 0; i < 4; ++i) {
+            const float a = time * 11.0f + i * kPi * 0.5f;
+            const Vec2 tip{cx + std::cos(a) * 55.0f, rim - 3.0f + std::sin(a) * 9.0f};
+            const Vec2 lead{cx + std::cos(a + 0.55f) * 46.0f, rim - 3.0f + std::sin(a + 0.55f) * 8.0f};
+            r.triangle({cx, rim - 5.0f}, tip, lead, std::sin(a) > 0.0f ? rgb(0xC9DCEA) : kIronLit);
+        }
+        r.ellipse({cx, rim - 7.0f}, 13.0f, 9.0f, kBrassRim);
+        r.ellipse({cx - 3.0f, rim - 10.0f}, 4.0f, 3.0f, kAir.alpha(0.8f));
+    }
+}
+
+// The mapmaker: an old owl on the road, scratching away at a chart beside a
+// pack stuffed with scrolls. `f` is the way it faces; once the map is sold it
+// rolls the chart up and beams.
+void drawMapmaker(Renderer& r, Vec2 foot, float f, float lookUp, bool sold, float time) {
+    constexpr Color kLine = rgb(0x2B1B22), kHide = rgb(0x8A5A3A), kHideLit = rgb(0xB07C50), kBrass = rgb(0xE5B54C),
+                    kCloak = rgb(0x2F7A74), kCloakDark = rgb(0x1F5257), kDown = rgb(0xB98258), kCream = rgb(0xFBE8C4),
+                    kPaper = rgb(0xF2DFAE), kPaperShade = rgb(0xCFAF74), kRed = rgb(0xC8463C);
+    const float bob = std::sin(time * 2.0f + foot.x * 0.01f) * 1.8f;
+    auto at = [&](float ahead, float up) { return Vec2{foot.x + f * ahead, foot.y - up}; };
+    auto head = [&](float ahead, float up) { return at(ahead, up + bob); };
+    auto oval = [&](Vec2 c, float rx, float ry, Color color, float tilt = 0.0f) {
+        r.ellipse(c, rx + 2.5f, ry + 2.5f, kLine, f * tilt);
+        r.ellipse(c, rx, ry, color, f * tilt);
+    };
+    auto shape = [&](const Vec2* p, int n, Color color) {
+        r.polygon(p, n, color);
+        for (int i = 0; i < n; ++i) r.line(p[i], p[(i + 1) % n], 3.0f, kLine);
+    };
+    r.ellipse(at(-6.0f, 1.0f), 72.0f, 7.0f, kInk.alpha(0.35f));
+
+    // A crooked pole with a lantern swinging from it.
+    r.line(at(-44.0f, 8.0f), at(-52.0f, 122.0f), 5.0f, kHide);
+    r.line(at(-52.0f, 122.0f), at(-70.0f, 128.0f), 4.0f, kHide);
+    const float swing = std::sin(time * 1.7f) * 4.0f;
+    const Vec2 lamp{at(-72.0f, 106.0f).x + swing, at(-72.0f, 106.0f).y};
+    r.line(at(-70.0f, 128.0f), {lamp.x, lamp.y - 12.0f}, 2.0f, kBrass);
+    r.glow(lamp, 70.0f, kFireHot.alpha(0.42f + 0.05f * std::sin(time * 7.0f)));
+    r.roundRect({lamp.x - 10.0f, lamp.y - 12.0f, 20.0f, 25.0f}, 7.0f, kLine);
+    r.roundRect({lamp.x - 7.0f, lamp.y - 8.0f, 14.0f, 17.0f}, 5.0f, kFireHot);
+    drawFlame(r, {lamp.x, lamp.y + 7.0f}, 9.0f, time, kFire, kWhite);
+    r.roundRect({lamp.x - 11.0f, lamp.y - 16.0f, 22.0f, 6.0f}, 3.0f, kBrass);
+    r.roundRect({lamp.x - 9.0f, lamp.y + 10.0f, 18.0f, 5.0f}, 2.0f, kBrass);
+
+    // The pack: scroll tubes poking out of the top, a bedroll and buckled straps.
+    for (int i = 0; i < 3; ++i) {
+        const Vec2 low = at(-46.0f + i * 10.0f, 52.0f), high = at(-58.0f + i * 15.0f, 90.0f - (i == 1 ? -8.0f : 0.0f));
+        r.line(low, high, 13.0f, kLine);
+        r.line(low, high, 9.0f, i == 1 ? kPaper : kPaperShade);
+        r.line(low + (high - low) * 0.62f, low + (high - low) * 0.74f, 10.0f, i == 1 ? kCloak : kRed);
+        oval(high, 6.0f, 4.0f, kBrass);
+    }
+    const Vec2 pack[6] = {at(-62.0f, 4.0f), at(-66.0f, 44.0f), at(-52.0f, 62.0f), at(-22.0f, 60.0f), at(-14.0f, 38.0f), at(-18.0f, 4.0f)};
+    shape(pack, 6, kHide);
+    oval(at(-42.0f, 61.0f), 25.0f, 8.0f, rgb(0xA8485A), -0.06f);
+    for (float dx : {-52.0f, -32.0f}) {
+        r.line(at(dx, 52.0f), at(dx + 2.0f, 6.0f), 6.0f, kHideLit);
+        r.roundRect({at(dx + 1.0f, 30.0f).x - 5.0f, at(dx, 30.0f).y - 4.0f, 10.0f, 9.0f}, 2.0f, kBrass);
+    }
+
+    // Talons, tail and the round body under a travelling cloak.
+    for (float dx : {-8.0f, 12.0f}) {
+        for (float toe : {-5.0f, 0.0f, 6.0f}) r.line(at(dx, 9.0f), at(dx + toe, 1.0f), 4.0f, rgb(0xE8963C));
+    }
+    oval(at(-18.0f, 13.0f), 13.0f, 6.0f, kDown, 0.5f);
+    oval(at(2.0f, 32.0f), 24.0f, 27.0f, kDown);
+    oval(at(8.0f, 29.0f), 15.0f, 20.0f, kCream);
+    for (int row = 0; row < 3; ++row) {  // speckled breast
+        for (int i = 0; i < 3 - (row == 2); ++i) {
+            const Vec2 p = at(1.0f + i * 8.0f + (row % 2) * 4.0f, 38.0f - row * 8.0f);
+            r.line({p.x - 3.0f, p.y - 2.0f}, {p.x, p.y + 2.0f}, 2.0f, kDown);
+            r.line({p.x, p.y + 2.0f}, {p.x + 3.0f, p.y - 2.0f}, 2.0f, kDown);
+        }
+    }
+    const Vec2 cloak[6] = {head(-14.0f, 52.0f), head(8.0f, 50.0f), at(-1.0f, 34.0f), at(-6.0f, 10.0f), at(-30.0f, 8.0f), at(-27.0f, 34.0f)};
+    shape(cloak, 6, kCloak);
+    r.line(at(-27.0f, 13.0f), at(-7.0f, 15.0f), 4.0f, kBrass);
+    r.line(head(-12.0f, 46.0f), at(-22.0f, 20.0f), 3.0f, kCloakDark);
+    oval(head(6.0f, 50.0f), 5.0f, 5.0f, kBrass);
+
+    // Head: ear tufts, the heart of a face, great eyes behind brass spectacles.
+    for (float side : {-1.0f, 1.0f}) {
+        const Vec2 tuft[3] = {head(4.0f + side * 10.0f, 83.0f), head(4.0f + side * 36.0f, 96.0f), head(4.0f + side * 27.0f, 70.0f)};
+        shape(tuft, 3, kDown);
+    }
+    oval(head(4.0f, 70.0f), 29.0f, 24.0f, kDown);
+    for (float side : {-1.0f, 1.0f}) r.ellipse(head(6.0f + side * 11.0f, 69.0f), 14.5f, 15.0f, kCream);
+    const bool blink = std::fmod(time + foot.x * 0.013f, 3.7f) < 0.13f;
+    for (float side : {-1.0f, 1.0f}) {
+        const Vec2 eye = head(6.0f + side * 11.5f, 70.0f);
+        if (sold) {  // content: ^ ^
+            r.line({eye.x - 6.0f, eye.y + 2.0f}, {eye.x, eye.y - 4.0f}, 3.5f, kLine);
+            r.line({eye.x, eye.y - 4.0f}, {eye.x + 6.0f, eye.y + 2.0f}, 3.5f, kLine);
+        } else if (blink) {
+            r.line({eye.x - 6.0f, eye.y}, {eye.x + 6.0f, eye.y}, 3.5f, kLine);
+        } else {
+            r.ellipse(eye, 8.0f, 8.5f, rgb(0xFFB93C));
+            const Vec2 pupil{eye.x + f * 2.0f, eye.y - lookUp * 2.0f};
+            r.ellipse(pupil, 4.6f, 5.2f, kLine);
+            r.ellipse({pupil.x - 1.5f, pupil.y - 2.0f}, 1.8f, 1.8f, kWhite);
+        }
+        r.ring(eye, 11.5f, 2.5f, kBrass);
+    }
+    r.line(head(3.0f, 72.0f), head(9.0f, 72.0f), 2.5f, kBrass);
+    r.line(head(-17.0f, 68.0f), head(-8.0f, 50.0f), 1.5f, kBrass);  // spectacle chain
+    const Vec2 beak[3] = {head(1.0f, 64.0f), head(12.0f, 64.0f), head(8.0f, 53.0f)};
+    shape(beak, 3, rgb(0xF2A63E));
+
+    // A broad surveyor's hat with a plume.
+    const float sway = std::sin(time * 2.6f) * 3.0f;
+    const Vec2 quillRoot = head(-10.0f, 96.0f), quillTip = head(-36.0f + sway, 118.0f);
+    r.line(quillRoot, quillTip, 2.5f, kCream);
+    const Vec2 plume = quillRoot + (quillTip - quillRoot) * 0.66f;
+    oval(plume, 15.0f, 5.5f, rgb(0x6FE3CF), 0.75f);
+    r.line(quillRoot, quillTip, 1.5f, kWhite);
+    const Vec2 crown[6] = {head(-15.0f, 90.0f), head(-12.0f, 106.0f), head(-2.0f, 112.0f), head(14.0f, 110.0f), head(22.0f, 103.0f), head(23.0f, 90.0f)};
+    shape(crown, 6, kHide);
+    r.line(head(-13.0f, 95.0f), head(22.0f, 95.0f), 7.0f, kRed);
+    oval(head(8.0f, 95.0f), 4.5f, 4.5f, kBrass);
+    oval(head(4.0f, 89.0f), 37.0f, 6.0f, kHideLit, -0.05f);
+
+    if (sold) {  // the chart rolled and tucked under a wing
+        r.line(at(-2.0f, 22.0f), at(40.0f, 38.0f), 15.0f, kLine);
+        r.line(at(-2.0f, 22.0f), at(40.0f, 38.0f), 11.0f, kPaper);
+        r.line(at(17.0f, 29.0f), at(23.0f, 31.5f), 12.0f, kRed);
+        oval(at(10.0f, 24.0f), 15.0f, 9.0f, kDown, -0.35f);
+        return;
+    }
+    // The chart, held out below the chin and still being drawn.
+    auto low = [&](float ahead, float up) { return at(ahead, up - 5.0f); };
+    const Vec2 sheet[4] = {low(18.0f, 50.0f), low(62.0f, 45.0f), low(59.0f, 14.0f), low(16.0f, 18.0f)};
+    r.glow(low(39.0f, 32.0f), 48.0f, kGlim.alpha(0.25f));
+    shape(sheet, 4, kPaper);
+    for (int side : {0, 1}) {  // curled ends
+        const Vec2 a = sheet[side ? 1 : 0], b = sheet[side ? 2 : 3];
+        r.line(a, b, 10.0f, kLine);
+        r.line(a, b, 6.5f, kPaperShade);
+    }
+    const Vec2 route[6] = {low(23.0f, 25.0f), low(28.0f, 32.0f), low(34.0f, 29.0f), low(39.0f, 37.0f), low(45.0f, 34.0f), low(49.0f, 27.0f)};
+    for (int i = 0; i < 5; ++i) r.line(route[i], route[i] + (route[i + 1] - route[i]) * 0.65f, 2.5f, kCloakDark);
+    for (float dx : {26.0f, 34.0f}) {  // little mountains
+        r.line(low(dx, 38.0f), low(dx + 4.0f, 45.0f), 2.0f, kHide);
+        r.line(low(dx + 4.0f, 45.0f), low(dx + 8.0f, 38.0f), 2.0f, kHide);
+    }
+    r.line(low(48.0f, 24.0f), low(55.0f, 31.0f), 3.5f, kRed);
+    r.line(low(48.0f, 31.0f), low(55.0f, 24.0f), 3.5f, kRed);
+    r.ring(low(49.0f, 39.0f), 4.5f, 1.5f, kHide);
+    oval(low(15.0f, 27.0f), 13.0f, 8.0f, kDown, -0.3f);  // the wing holding it
+    // The other wing, scribbling with a quill.
+    const float scratch = std::sin(time * 11.0f) * 3.0f * (std::sin(time * 1.9f) > -0.3f ? 1.0f : 0.0f);
+    const Vec2 nib = low(44.0f + scratch, 33.0f), end = low(58.0f + scratch * 1.6f, 64.0f);
+    r.line(nib, end, 2.5f, kLine);
+    oval(nib + (end - nib) * 0.72f, 12.0f, 4.5f, kWhite, -1.1f);
+    r.line(nib, end, 1.5f, kPaperShade);
+    oval(nib + (end - nib) * 0.28f, 8.0f, 6.0f, kDown);
+    // Motes of wet, glowing ink drifting off the page.
+    for (int i = 0; i < 4; ++i) {
+        const float t = std::fmod(time * 0.55f + i * 0.25f, 1.0f);
+        const Vec2 mote = low(26.0f + i * 10.0f + std::sin(t * 7.0f + i) * 5.0f, 44.0f + t * 44.0f);
+        r.ellipse(mote, 3.0f * (1.0f - t) + 1.0f, 3.0f * (1.0f - t) + 1.0f, kGlim.alpha(std::sin(t * kPi)));
+    }
+}
+
+// Bells to ring between, the mapmaker, levers and the trial braziers.
+void drawSites(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
+    const World& world = game.world();
+    auto visible = [&](float x, float y) {
+        return x > camera.x - 4.0f && x < camera.x + Renderer::kWidth / T + 4.0f && y > camera.y - 4.0f &&
+               y < camera.y + Renderer::kHeight / T + 4.0f;
+    };
+    for (int i = 0; i < static_cast<int>(world.waystones().size()); ++i) {
+        const Site& s = world.waystones()[i];
+        if (!visible(s.x, s.y)) continue;
+        const Vec2 foot{(s.x + 0.5f) * T, (s.y + 1.0f) * T};
+        const bool lit = game.waystoneLit(i);
+        const float swing = lit && game.atWaystone() == i ? std::sin(time * 4.0f) * 0.12f : 0.0f;
+        const Color stone = rgb(0x6A6478), bronze = lit ? rgb(0xD9A94F) : rgb(0x7A6A52);
+        if (lit) r.glow({foot.x, foot.y - 70.0f}, 150.0f, rgb(0xFFD36B).alpha(0.25f));
+        for (float side : {-1.0f, 1.0f}) r.roundRect({foot.x + side * 46.0f - 8.0f, foot.y - 118.0f, 16.0f, 118.0f}, 6.0f, stone);
+        r.roundRect({foot.x - 62.0f, foot.y - 128.0f, 124.0f, 18.0f}, 8.0f, stone);
+        const Vec2 pivot{foot.x, foot.y - 112.0f};
+        const Vec2 down = fromAngle(kPi * 0.5f + swing), side{down.y, -down.x};
+        const Vec2 bell[4] = {pivot + down * 10.0f - side * 17.0f, pivot + down * 10.0f + side * 17.0f,
+                              pivot + down * 66.0f + side * 33.0f, pivot + down * 66.0f - side * 33.0f};
+        r.line(pivot, pivot + down * 14.0f, 6.0f, kInk);
+        r.ellipse(pivot + down * 20.0f, 19.0f, 16.0f, bronze);
+        r.polygon(bell, 4, bronze);
+        r.line(bell[3], bell[2], 9.0f, mix(bronze, kWhite, 0.3f));
+        r.ellipse(pivot + down * 75.0f, 7.0f, 7.0f, kInk);
+        if (lit) drawFlame(r, pivot + down * 52.0f, 16.0f, time, kFire, kFireHot);
+    }
+    for (const Site& s : world.mapmakers()) {
+        if (!visible(s.x, s.y)) continue;
+        const bool met = game.mapped(s.region);
+        const Vec2 foot{(s.x + 0.5f) * T, (s.y + 1.0f) * T};
+        const float bob = std::sin(time * 2.0f + s.x) * 2.0f;
+        const Vec2 hero = game.hero().position;
+        drawMapmaker(r, foot, hero.x < s.x + 0.5f ? -1.0f : 1.0f, clampf((s.y + 1.0f - hero.y) / 4.0f, -1.0f, 1.0f), met, time);
+        if (!met) {  // what the map costs, on a tag over its head
+            const Vec2 tag{foot.x, foot.y - 152.0f + bob * 2.0f};
+            char price[12];
+            std::snprintf(price, sizeof(price), "%d", EmberGame::kMapCost);
+            r.roundRect({tag.x - 46.0f, tag.y - 21.0f, 92.0f, 42.0f}, 21.0f, kInk.alpha(0.85f));
+            drawGem(r, {tag.x - 22.0f, tag.y}, 30.0f);
+            r.text(TextStyle::Caption, price, tag.x + 14.0f, tag.y, kWhite, Align::Center);
+        }
+    }
+    for (int i = 0; i < static_cast<int>(world.levers().size()); ++i) {
+        const Lever& l = world.levers()[i];
+        if (!visible(l.x, l.y)) continue;
+        const Vec2 foot{(l.x + 0.5f) * T, (l.y + 1.0f) * T};
+        const bool pulled = game.leverPulled(i);
+        const Vec2 knob = foot + Vec2{pulled ? 24.0f : -24.0f, -44.0f};
+        r.line(foot + Vec2{0.0f, -10.0f}, knob, 9.0f, rgb(0x8C7A5A));
+        r.ellipse(knob, 11.0f, 11.0f, pulled ? kGlim : kThreat);
+        r.glow(knob, 36.0f, (pulled ? kGlim : kThreat).alpha(0.4f));
+        r.roundRect({foot.x - 24.0f, foot.y - 16.0f, 48.0f, 16.0f}, 6.0f, rgb(0x5B6478));
+    }
+    for (int i = 0; i < static_cast<int>(world.trials().size()); ++i) {
+        const Trial& t = world.trials()[i];
+        if (!visible(t.x, t.y)) continue;
+        const Vec2 foot{(t.x + 0.5f) * T, (t.y + 1.0f) * T};
+        const bool done = game.trialDone(i), live = game.activeTrial() == i;
+        const Color iron = rgb(0x4A3F52);
+        for (float side : {-1.0f, 0.0f, 1.0f}) r.line({foot.x + side * 10.0f, foot.y - 36.0f}, {foot.x + side * 30.0f, foot.y - 3.0f}, 8.0f, iron);
+        r.ellipse({foot.x, foot.y - 46.0f}, 36.0f, 17.0f, iron);
+        r.roundRect({foot.x - 42.0f, foot.y - 58.0f, 84.0f, 12.0f}, 5.0f, rgb(0xB08A58));
+        const float tall = live ? 70.0f : done ? 30.0f : 16.0f;
+        const Color outer = done ? rgb(0x3FB8FF) : kThreat;
+        r.glow({foot.x, foot.y - 70.0f}, live ? 190.0f : 90.0f, outer.alpha(0.3f));
+        drawFlame(r, {foot.x, foot.y - 58.0f}, tall, time, outer, done ? rgb(0xCFF6FF) : kFireHot);
+        if (!done && !live) {  // the prize, hanging over it
+            const Vec2 at{foot.x, foot.y - 128.0f + std::sin(time * 2.5f) * 6.0f};
+            r.ellipse(at, 34.0f, 34.0f, kThreat);
+            r.ellipse(at, 30.0f, 30.0f, kInk);
+            drawRelicIcon(r, static_cast<Relic>(t.reward), at, 44.0f, time);
+        }
+    }
+}
+
+}  // namespace
+
 void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
     const World& world = game.world();
     const float x0 = camera.x - 4.0f, y0 = camera.y - 4.0f;
     const float x1 = camera.x + Renderer::kWidth / T + 4.0f, y1 = camera.y + Renderer::kHeight / T + 4.0f;
     auto visible = [&](float x, float y) { return x > x0 && x < x1 && y > y0 && y < y1; };
+    drawDrafts(r, world, camera, time);
 
     for (int i = 0; i < static_cast<int>(world.vents().size()); ++i) {
         const Vent& v = world.vents()[i];
@@ -129,17 +429,28 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
         if (lit) drawFlame(r, {lamp.x, lamp.y + 17.0f}, 30.0f, time, kFire, kFireHot);
     }
 
+    drawSites(r, game, camera, time);
+
     for (int i = 0; i < static_cast<int>(world.chests().size()); ++i) {
         const Chest& c = world.chests()[i];
         if (!visible(c.x, c.y)) continue;
         const Vec2 foot{(c.x + 0.5f) * T, (c.y + 1.0f) * T};
         const bool open = game.chestOpen(i);
+        if (c.loot == Loot::Wick) {  // a lost light shut in a jar
+            if (!open) r.glow({foot.x, foot.y - 30.0f}, 90.0f, kFire.alpha(0.35f));
+            r.roundRect({foot.x - 22.0f, foot.y - 50.0f, 44.0f, 50.0f}, 14.0f, kWhite.alpha(0.16f));
+            r.roundRectOutline({foot.x - 22.0f, foot.y - 50.0f, 44.0f, 50.0f}, 14.0f, 3.0f, kWhite.alpha(0.5f));
+            r.roundRect({foot.x - 16.0f, foot.y - 58.0f, 32.0f, 10.0f}, 4.0f, rgb(0x8C7A5A));
+            if (!open) drawWickIcon(r, {foot.x, foot.y - 24.0f + std::sin(time * 3.0f + i) * 3.0f}, 44.0f, time + i);
+            continue;
+        }
         const bool power = c.loot != Loot::Perk && c.loot != Loot::Vigor;
         const Color trim = c.loot == Loot::Slam || c.loot == Loot::Dash ? kGlim
                            : c.loot == Loot::Ward                      ? artColor(Art::Ward)
                            : c.loot == Loot::Hush                      ? artColor(Art::Hush)
                            : c.loot == Loot::Lance                     ? artColor(Art::Lance)
                            : c.loot == Loot::Vigor                     ? kThreat
+                           : c.loot == Loot::Relic                     ? kFireHot
                                                                        : theme::kGold;
         if (!open) r.glow({foot.x, foot.y - 30.0f}, power ? 170.0f : 90.0f, trim.alpha(power ? 0.4f : 0.25f));
         const float bob = std::sin(time * 2.5f + i) * 6.0f;
@@ -149,7 +460,8 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
                 const Vec2 at{foot.x, foot.y - 80.0f + bob};
                 r.ellipse(at, 44.0f, 44.0f, trim);
                 r.ellipse(at, 39.0f, 39.0f, kInk);
-                drawLootIcon(r, c.loot, at, 60.0f, time);
+                if (c.loot == Loot::Relic) drawRelicIcon(r, static_cast<Relic>(c.extra), at, 56.0f, time);
+                else drawLootIcon(r, c.loot, at, 60.0f, time);
             }
             continue;
         }
@@ -192,6 +504,132 @@ void drawFeatures(Renderer& r, const EmberGame& game, Vec2 camera, float time) {
 }
 
 // --- The hero ------------------------------------------------------------------
+
+namespace {
+
+// One feather: a long leaf from `base` along `dir`, outlined, its end dipped in `tip`.
+void feather(Renderer& r, Vec2 base, Vec2 dir, float length, float width, Color body, Color tip, Color edge) {
+    const Vec2 n{-dir.y, dir.x};
+    auto at = [&](float along, float across) { return base + dir * (length * along) + n * (width * across); };
+    const Vec2 rim[7] = {at(-0.04f, 0.55f), at(0.4f, 0.7f),   at(0.82f, 0.52f), at(1.06f, 0.0f),
+                         at(0.78f, -0.52f), at(0.35f, -0.65f), at(-0.04f, -0.55f)};
+    r.polygon(rim, 7, edge);
+    const Vec2 fill[6] = {at(0.0f, 0.36f), at(0.42f, 0.5f), at(0.8f, 0.34f),
+                          at(0.98f, 0.0f), at(0.72f, -0.36f), at(0.0f, -0.36f)};
+    r.polygon(fill, 6, body);
+    const Vec2 dipped[5] = {at(0.6f, 0.44f), at(0.8f, 0.34f), at(0.98f, 0.0f), at(0.72f, -0.36f), at(0.52f, -0.4f)};
+    r.polygon(dipped, 5, tip);
+    r.line(at(0.04f, 0.0f), at(0.78f, 0.0f), 1.8f, kWhite.alpha(0.55f));
+}
+
+}  // namespace
+
+void drawWings(Renderer& r, Vec2 middle, float age) {
+    if (age >= kWingLife) return;
+    // They burst open raised, beat down hard, then ease back and fade.
+    const float open = saturate(age / 0.09f);
+    const float down = saturate((age - 0.09f) / 0.2f), back = saturate((age - 0.29f) / 0.31f);
+    const float lift = 0.95f - 1.35f * down * down * (3.0f - 2.0f * down) + 0.6f * back;
+    const float size = 0.45f + 0.55f * open;
+
+    r.push();
+    r.fade(saturate((kWingLife - age) / 0.22f));
+    r.glow({middle.x, middle.y - 14.0f}, 130.0f * size, kFire.alpha(0.4f));
+    constexpr Color kEdge = rgb(0x5A2030);
+    for (float side : {-1.0f, 1.0f}) {
+        auto aim = [&](float angle) { return Vec2{side * std::cos(angle), -std::sin(angle)}; };
+        const Vec2 shoulder{middle.x + side * 14.0f, middle.y - 4.0f};
+        const Vec2 elbow = shoulder + aim(lift + 0.45f) * (30.0f * size);
+        const Vec2 wrist = elbow + aim(lift * 1.25f - 0.05f) * (28.0f * size);
+        // Long flight feathers fan from the outer arm, from the tip inward.
+        for (int i = 6; i >= 0; --i) {
+            const float t = i / 6.0f;  // 0 inner, 1 the very tip
+            const Vec2 root = elbow + (wrist - elbow) * t;
+            const float angle = lift * (0.35f + 0.75f * t) - 1.25f * (1.0f - t) - 0.1f;
+            feather(r, root, aim(angle), (36.0f + 30.0f * t) * size, 15.0f * size, rgb(0xFFB04A), kThreat, kEdge);
+        }
+        for (int i = 3; i >= 0; --i) {  // secondaries on the inner arm
+            const float t = i / 3.0f;
+            feather(r, shoulder + (elbow - shoulder) * t, aim(lift * 0.3f - 1.35f + 0.25f * t),
+                    (30.0f + 8.0f * t) * size, 14.0f * size, rgb(0xFFD36B), rgb(0xFF7A45), kEdge);
+        }
+        for (int i = 4; i >= 0; --i) {  // small soft ones over the roots
+            const float t = i / 4.0f;
+            const Vec2 root = t < 0.5f ? shoulder + (elbow - shoulder) * (t * 2.0f) : elbow + (wrist - elbow) * (t * 2.0f - 1.0f);
+            feather(r, root, aim(lift * 0.6f - 0.95f + 0.4f * t), 21.0f * size, 12.0f * size, rgb(0xFFF3D2),
+                    rgb(0xFFE29A), rgb(0xC9703C));
+        }
+        r.line(shoulder, elbow, 10.0f * size, kEdge);
+        r.line(elbow, wrist, 9.0f * size, kEdge);
+        r.line(shoulder, elbow, 5.5f * size, rgb(0xFFF3D2));
+        r.line(elbow, wrist, 4.5f * size, rgb(0xFFF3D2));
+        r.ellipse(wrist, 4.0f * size, 4.0f * size, rgb(0xFFF3D2));
+    }
+    r.pop();
+}
+
+void drawGlider(Renderer& r, Vec2 feet, float open, float tilt, float time) {
+    if (open <= 0.01f) return;
+    constexpr Color kSkin = rgb(0xCFE6F2), kShade = rgb(0x93B8DA), kSpot = rgb(0x3C5480),
+                    kEdge = rgb(0x2E3A5C), kCord = rgb(0xD9A94F);
+    const float s = std::sin(tilt), c = std::cos(tilt);
+    const Vec2 pivot{feet.x, feet.y - 40.0f};
+    // u across from the middle, v down from the wing's spine.
+    auto at = [&](float u, float v) {
+        const float flutter = std::sin(time * 9.0f + u * 0.05f) * 3.5f * (u * u) / 8100.0f;
+        const float x = u * (0.25f + 0.75f * open), y = -66.0f - 22.0f * open + v + flutter;
+        return Vec2{pivot.x + x * c - y * s, pivot.y + x * s + y * c};
+    };
+    r.push();
+    r.fade(saturate(open * 2.0f));
+    // Air rushing up past both wingtips.
+    for (int i = 0; i < 6; ++i) {
+        const float t = std::fmod(time * 1.9f + i * 0.37f, 1.0f);
+        const float x = feet.x + (i % 2 ? 1.0f : -1.0f) * (52.0f + i * 11.0f);
+        const float y = feet.y + 10.0f - t * 150.0f;
+        r.line({x, y}, {x, y - 24.0f - i * 2.0f}, 3.0f, kWhite.alpha(0.55f * open * std::sin(t * kPi)));
+    }
+    r.glow(at(0.0f, -10.0f), 120.0f * open, kSkin.alpha(0.22f));
+
+    // Cords down to a pair of little hands.
+    for (float side : {-1.0f, 1.0f}) {
+        const Vec2 hand{feet.x + side * 26.0f, feet.y - 34.0f};
+        for (float u : {22.0f, 68.0f}) r.line(at(side * u, 2.0f), hand, 2.4f, kCord);
+        r.ellipse(hand, 7.5f, 7.0f, rgb(0x3A2230));
+        r.ellipse(hand, 5.2f, 4.7f, kWax);
+    }
+
+    constexpr int kParts = 6;
+    constexpr float kU[kParts + 1] = {0.0f, 18.0f, 36.0f, 54.0f, 70.0f, 84.0f, 94.0f};
+    constexpr float kTop[kParts + 1] = {-24.0f, -33.0f, -37.0f, -34.0f, -27.0f, -15.0f, 2.0f};
+    constexpr float kLow[kParts + 1] = {8.0f, -2.0f, 3.0f, -3.0f, 5.0f, 3.0f, 8.0f};
+    for (float side : {-1.0f, 1.0f}) {
+        for (int i = 0; i < kParts; ++i) {
+            const Vec2 a = at(side * kU[i], kTop[i]), b = at(side * kU[i + 1], kTop[i + 1]);
+            const Vec2 d = at(side * kU[i], kLow[i]), e = at(side * kU[i + 1], kLow[i + 1]);
+            r.quad(a, b, e, d, kSkin);
+            r.quad(at(side * kU[i], kLow[i] * 0.4f - 5.0f), at(side * kU[i + 1], kLow[i + 1] * 0.4f - 5.0f), e, d, kShade);
+        }
+        for (float u : {30.0f, 60.0f, 86.0f}) r.line(at(side * 3.0f, -14.0f), at(side * u, u > 80.0f ? 2.0f : 0.0f), 2.0f, kWhite.alpha(0.8f));
+        for (int i = 0; i < kParts; ++i) {
+            r.line(at(side * kU[i], kTop[i]), at(side * kU[i + 1], kTop[i + 1]), 4.5f, kEdge);
+            r.line(at(side * kU[i], kLow[i]), at(side * kU[i + 1], kLow[i + 1]), 3.0f, kEdge);
+        }
+        const Vec2 eye = at(side * 49.0f, -18.0f);
+        r.ellipse(eye, 11.0f * open, 10.0f, kSpot);
+        r.ellipse(eye, 6.5f * open, 6.0f, rgb(0xFFD36B));
+        r.ellipse(eye, 3.2f * open, 3.0f, kSpot);
+        r.ellipse(at(side * 74.0f, -11.0f), 4.0f * open, 4.0f, kSpot);
+    }
+    // The spine, furred, with its two feelers.
+    r.line(at(0.0f, -28.0f), at(0.0f, 10.0f), 11.0f, kEdge);
+    r.line(at(0.0f, -26.0f), at(0.0f, 7.0f), 6.0f, rgb(0xF6FBFF));
+    for (float side : {-1.0f, 1.0f}) {
+        r.line(at(0.0f, -28.0f), at(side * 12.0f, -45.0f), 2.5f, kEdge);
+        r.ellipse(at(side * 12.0f, -45.0f), 3.5f, 3.5f, kEdge);
+    }
+    r.pop();
+}
 
 void drawHero(Renderer& r, Vec2 feet, const HeroPose& pose, float time) {
     constexpr Color kOutline = rgb(0x3A2230);
@@ -324,8 +762,9 @@ void drawFoe(Renderer& r, const Enemy& e, int region, float time) {
     const Vec2 c = px(e.position);
     const float w = e.halfW() * T, h = e.halfH() * T;
     const int f = e.facing;
-    static const Color kSkins[4] = {rgb(0xD9A441), rgb(0x8C7BE8), rgb(0xD9604C), rgb(0xA04FC4)};
-    Color skin = kSkins[std::max(0, std::min(region, 3))];
+    static const Color kSkins[kRegionCount] = {rgb(0xD9A441), rgb(0xE86FB0), rgb(0x6FA8D8), rgb(0x3FB8A0),
+                                               rgb(0x8C7BE8), rgb(0xD9604C), rgb(0xA04FC4)};
+    Color skin = kSkins[std::max(0, std::min<int>(region, kHeart))];
     if (e.slow > 0.0f) skin = mix(skin, rgb(0x9FE3FF), 0.55f);
     if (e.flash > 0.0f) skin = mix(skin, kWhite, 0.8f);
     const Color dark = mix(skin, kInk, 0.55f);
@@ -404,12 +843,88 @@ void drawFoe(Renderer& r, const Enemy& e, int region, float time) {
             eyes(r, c, 7.0f, 4.5f, f * 3.0f, kInk);
             break;
         }
+        case Foe::Puffcap: {
+            const float swell = e.state == 1 ? saturate(1.0f - e.timer / 0.8f) : 0.0f;
+            const float step = e.state == 0 ? std::sin(time * 8.0f + e.index * 2.0f) * 4.0f : 0.0f;
+            const float shake = swell * std::sin(time * 50.0f) * 3.0f;
+            r.ellipse({c.x - 10.0f + step, c.y + h - 5.0f}, 9.0f, 6.0f, dark);
+            r.ellipse({c.x + 10.0f - step, c.y + h - 5.0f}, 9.0f, 6.0f, dark);
+            r.roundRect({c.x - w * 0.55f, c.y - 2.0f, w * 1.1f, h - 2.0f}, 11.0f, kWax);
+            const Vec2 cap{c.x + shake, c.y - h * 0.34f};
+            r.ellipse(cap, w * (1.15f + 0.35f * swell), h * (0.62f + 0.3f * swell), skin);
+            r.ellipse({cap.x - w * 0.55f, cap.y - 3.0f}, 6.0f + 3.0f * swell, 5.0f, kWax);
+            r.ellipse({cap.x + w * 0.45f, cap.y - 9.0f}, 8.0f + 3.0f * swell, 6.0f, kWax);
+            r.ellipse({cap.x + w * 0.1f, cap.y - h * 0.4f}, 5.0f, 4.0f, kWax);
+            eyes(r, {c.x + f * 5.0f, c.y + h * 0.28f}, 7.0f, 3.5f, 0.0f, kInk);
+            break;
+        }
+        case Foe::Leaper: {
+            const float angle = e.state == 1 ? std::atan2(e.velocity.y, std::fabs(e.velocity.x) + 0.01f) * f : 0.0f;
+            const Vec2 along = fromAngle(angle) * static_cast<float>(f), side{-along.y, along.x};
+            const float flick = std::sin(time * 14.0f + e.index) * 7.0f;
+            const Vec2 tail = c - along * (w * 0.8f);
+            triangle(r, tail, tail - along * 22.0f + side * (16.0f + flick), tail - along * 22.0f - side * (16.0f - flick), dark);
+            r.ellipse(c, w * 1.05f, h * 0.85f, skin, angle);
+            triangle(r, c - side * (h * 0.6f), c - along * 16.0f - side * (h * 1.35f), c - along * 14.0f, dark);
+            r.ellipse(c + side * 6.0f, w * 0.7f, h * 0.3f, mix(skin, kWax, 0.55f), angle);
+            r.ellipse(c + along * (w * 0.55f) - side * 3.0f, 7.0f, 7.0f, eye);
+            r.ellipse(c + along * (w * 0.62f) - side * 3.0f, 3.0f, 3.0f, kInk);
+            break;
+        }
+        case Foe::Diver: {
+            const bool stoop = e.state == 2, mark = e.state == 1;
+            const float flap = stoop ? -h : std::sin(time * (mark ? 30.0f : 11.0f) + e.index) * h;
+            if (mark) {  // where it is about to strike
+                const Vec2 aim = px(e.aim);
+                for (int i = 1; i < 7; ++i) r.ellipse(lerp(c, aim, i / 7.0f), 4.0f, 4.0f, kThreat.alpha(0.7f));
+                r.ring(aim, 16.0f, 4.0f, kThreat);
+            }
+            for (float side : {-1.0f, 1.0f}) {
+                triangle(r, {c.x + side * w * 0.3f, c.y - 6.0f}, {c.x + side * w * 2.1f, c.y - flap - 10.0f},
+                         {c.x + side * w * 0.9f, c.y + h * 0.3f}, dark);
+            }
+            r.ellipse(c, w * 0.7f, h * 0.9f, skin);
+            triangle(r, {c.x - 7.0f, c.y + 4.0f}, {c.x + 7.0f, c.y + 4.0f}, {c.x + f * 6.0f, c.y + h + 12.0f}, kFireHot);
+            eyes(r, {c.x + f * 3.0f, c.y - 5.0f}, 7.0f, 4.0f, 0.0f, mark ? kThreat : eye);
+            break;
+        }
+        case Foe::Sentry: {
+            const float charge = e.state == 1 ? saturate(1.0f - e.timer / 0.7f) : 0.0f;
+            const float ground = c.y + h;
+            r.glow(c, w * (1.8f + charge), skin.alpha(0.3f + 0.4f * charge));
+            triangle(r, {c.x - w, ground}, {c.x - w * 0.95f, c.y - h * 0.5f}, {c.x - w * 0.2f, ground}, dark);
+            triangle(r, {c.x + w * 0.2f, ground}, {c.x + w * 0.95f, c.y - h * 0.7f}, {c.x + w, ground}, dark);
+            r.quad({c.x, c.y - h * 1.2f}, {c.x + w * 0.62f, c.y - h * 0.1f}, {c.x, ground}, {c.x - w * 0.62f, c.y - h * 0.1f},
+                   skin);
+            triangle(r, {c.x, c.y - h * 1.2f}, {c.x - w * 0.62f, c.y - h * 0.1f}, {c.x, c.y - h * 0.1f},
+                     mix(skin, kWhite, 0.35f));
+            r.ellipse({c.x, c.y - h * 0.15f}, 12.0f + 4.0f * charge, 9.0f + 3.0f * charge, kInk);
+            r.ellipse({c.x + f * 3.0f, c.y - h * 0.15f}, 5.0f + 3.0f * charge, 5.0f + 3.0f * charge, charge > 0.0f ? kThreat : eye);
+            break;
+        }
         case Foe::Count: break;
     }
-    if (e.hp < e.maxHp && (e.elite || e.foe == Foe::Charger)) {
-        const float y = c.y - h - (e.elite ? 34.0f : 16.0f);
-        r.rect({c.x - 30.0f, y, 60.0f, 6.0f}, kInk);
-        r.rect({c.x - 30.0f, y, 60.0f * saturate(e.hp / e.maxHp), 6.0f}, kThreat);
+    // No bar: a hurt one cracks open, and a badly hurt one spills and sputters.
+    const float harm = 1.0f - saturate(e.hp / e.maxHp);
+    if (harm > 0.04f) {
+        static constexpr float kCut[4][2] = {{-0.4f, -0.35f}, {0.35f, 0.25f}, {0.15f, -0.55f}, {-0.2f, 0.4f}};
+        const int cuts = 1 + static_cast<int>(harm * 3.5f);
+        for (int i = 0; i < std::min(cuts, 4); ++i) {
+            const Vec2 a = c + Vec2{kCut[i][0] * w, kCut[i][1] * h};
+            const Vec2 m = a + Vec2{w * 0.22f, h * 0.2f}, b = m + Vec2{-w * 0.04f, h * 0.24f};
+            for (const bool ink : {true, false}) {
+                const Color color = ink ? kInk : rgb(0xFFE08A);
+                r.line(a, m, ink ? 8.0f : 3.0f, color);
+                r.line(m, b, ink ? 7.0f : 2.0f, color);
+            }
+        }
+        if (harm > 0.6f) {
+            r.glow(c, w * 1.6f, kThreat.alpha(0.25f + 0.25f * std::sin(time * 14.0f)));
+            for (int i = 0; i < 4; ++i) {
+                const float t = std::fmod(time * 1.4f + i * 0.27f, 1.0f);
+                r.ellipse({c.x + (i - 1.5f) * w * 0.4f, lerp(c.y, c.y + h, t * t)}, 4.0f, 6.0f, kThreat.alpha(1.0f - t * t));
+            }
+        }
     }
 }
 
@@ -443,6 +958,17 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
     const float ending = saturate((h.warn + h.life - h.age) * 6.0f);
 
     switch (h.kind) {
+        case HazardKind::Snuff:
+        case HazardKind::Smoke:
+        case HazardKind::Lantern:
+        case HazardKind::Rend:
+        case HazardKind::Maw:
+            drawSnufferHazard(r, h, time);
+            break;
+        case HazardKind::Cog:
+        case HazardKind::Breath:
+            drawForgeHazard(r, h, time);
+            break;
         case HazardKind::Spore:
             if (!active) {  // the pod's reach, marked before it bursts
                 r.ring(p, size * (0.55f + 0.45f * warn), 4.0f, kThreat.alpha(0.25f + 0.5f * blink * warn));
@@ -457,6 +983,7 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
             }
             break;
         case HazardKind::Geyser:
+            if (h.angle != 0.0f) drawFissure(r, h, time);
             if (!active) {
                 r.light({p.x, p.y - 8.0f}, 46.0f, 20.0f + 60.0f * warn, kFire.alpha(0.3f + 0.4f * blink * warn));
                 for (int i = 0; i < 4; ++i) {
@@ -485,51 +1012,21 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
             break;
         }
         case HazardKind::Root:
-            if (!active) {
-                r.rect({p.x - size, p.y - 7.0f, size * 2.0f, 7.0f}, kThreat.alpha(0.4f + 0.6f * blink * warn));
-                for (int i = 0; i < 3; ++i) {
-                    r.ellipse({p.x - 22.0f + i * 22.0f, p.y - 8.0f - warn * 22.0f * blink}, 5.0f, 5.0f, kThreat);
-                }
-            } else {
-                const float rise = saturate((h.age - h.warn) * 10.0f) * ending;
-                for (int i = -1; i <= 1; ++i) {
-                    const float x = p.x + i * size * 0.6f;
-                    const float tall = 3.0f * T * rise * (i == 0 ? 1.0f : 0.72f);
-                    triangle(r, {x - 17.0f, p.y}, {x + 17.0f, p.y}, {x + i * 9.0f, p.y - tall}, rgb(0x6FA85A));
-                    triangle(r, {x - 5.0f, p.y}, {x + 7.0f, p.y}, {x + i * 9.0f, p.y - tall}, rgb(0xD1527C));
-                }
-            }
+        case HazardKind::Vine:
+        case HazardKind::Snap:
+            drawBrambleHazard(r, h, time);
             break;
-        case HazardKind::Vine: {
-            const float dir = h.speed > 0 ? 1.0f : -1.0f;
-            if (!active) {
-                incoming(r, p, dir, warn, time);
-                for (int i = 0; i < 14; ++i) {
-                    r.rect({p.x + dir * i * 2.0f * T + (dir > 0 ? 0.0f : -40.0f), p.y - 3.0f, 40.0f, 6.0f},
-                           kThreat.alpha(0.25f + 0.55f * blink));
-                }
-            } else {
-                r.line({p.x - size, p.y}, {p.x + size, p.y}, 30.0f, rgb(0x5E9C4E));
-                for (int i = 0; i < 4; ++i) {
-                    const float x = p.x - size + 22.0f + i * size * 0.5f;
-                    triangle(r, {x - 9.0f, p.y - 12.0f}, {x + dir * 8.0f, p.y - 30.0f}, {x + 9.0f, p.y - 12.0f}, rgb(0xD1527C));
-                    triangle(r, {x - 9.0f, p.y + 12.0f}, {x + dir * 8.0f, p.y + 30.0f}, {x + 9.0f, p.y + 12.0f}, rgb(0xD1527C));
-                }
-            }
+        case HazardKind::Beam:
+        case HazardKind::Splinter:
+        case HazardKind::Spire:
+            drawPrismHazard(r, h, time);
             break;
-        }
-        case HazardKind::Beam: {
-            const Vec2 end = p + fromAngle(h.angle) * size;
-            if (!active) {
-                r.line(p, end, 4.0f + 6.0f * warn, kThreat.alpha(0.3f + 0.4f * blink));
-            } else {
-                r.line(p, end, 44.0f * ending, kThreat.alpha(0.3f));
-                r.line(p, end, 22.0f * ending, rgb(0xFF9BE8));
-                r.line(p, end, 8.0f * ending, kWhite);
-            }
-            break;
-        }
+        case HazardKind::Arc: drawArc(r, h, time); break;
         case HazardKind::Wave: {
+            if (h.angle > 0.5f && active) {
+                drawGrit(r, h, time);
+                break;
+            }
             if (!active) {
                 r.ellipse({p.x, p.y - 8.0f}, size, 10.0f, kThreat.alpha(blink));
                 if (h.warn > 0.3f) incoming(r, {p.x, p.y - 34.0f}, h.speed > 0 ? 1.0f : -1.0f, warn, time);
@@ -558,13 +1055,11 @@ void drawHazard(Renderer& r, const Hazard& h, float time) {
             break;
         }
         case HazardKind::Blast: {
-            if (!active) {
+            if (h.angle > 0.5f) {  // a crystal from the Warden's crown
+                drawPrismHazard(r, h, time);
+            } else if (!active) {
                 r.ellipse(p, size * warn, size * warn, kThreat.alpha(0.18f));
                 r.ring(p, size, 5.0f, kThreat.alpha(0.35f + 0.5f * blink));
-                if (h.angle > 0.5f) {  // a crystal on its way down
-                    const float y = p.y - (1.0f - warn * warn) * 9.0f * T - 12.0f;
-                    r.quad({p.x, y - 40.0f}, {p.x + 13.0f, y - 8.0f}, {p.x, y + 20.0f}, {p.x - 13.0f, y - 8.0f}, rgb(0x9FB0FF));
-                }
             } else {
                 const float t = saturate((h.age - h.warn) / h.life);
                 r.glow(p, size * 1.5f, kFireHot.alpha(1.0f - t));
@@ -596,24 +1091,31 @@ void drawProjectile(Renderer& r, const Projectile& p, float time) {
             r.ellipse(c, radius, radius, kThreat);
             r.ellipse(c, radius * 0.45f, radius * 0.45f, kWhite);
             break;
-        case Shot::Seed:
-            r.ellipse(c, radius * 1.2f, radius * 0.85f, rgb(0xD1527C), time * 7.0f);
-            r.ellipse(c, radius * 0.5f, radius * 0.4f, rgb(0xFFD0DC), time * 7.0f);
+        case Shot::Seed: {  // a fanged pod, tumbling
+            r.glow(c, radius * 2.6f, rgb(0xC8FF4A).alpha(0.45f));
+            r.line(c - p.velocity * 2.5f, c, radius * 0.6f, rgb(0x8BBF3C).alpha(0.5f));
+            const float spin = time * 9.0f;
+            for (int i = 0; i < 6; ++i) {
+                const Vec2 d = fromAngle(spin + i * kTau / 6), n{-d.y, d.x};
+                r.quad(c + n * 5.0f, c + d * (radius * 1.7f), c + d * (radius * 1.7f), c - n * 5.0f, rgb(0xD9C9A0));
+            }
+            r.ellipse(c, radius * 1.15f, radius * 1.15f, kInk);
+            r.ellipse(c, radius * 0.95f, radius * 0.95f, rgb(0x6C1435));
+            r.ellipse(c, radius * 0.75f, radius * 0.24f, rgb(0xC8FF4A), spin);
             break;
-        case Shot::Shard:
-            r.glow(c, radius * 2.4f, rgb(0x7F8CFF).alpha(0.5f));
-            r.ellipse(c, radius * 1.8f, radius * 0.55f, rgb(0xD5DCFF), angle);
+        }
+        case Shot::Shard: {  // a sliver of crystal, point first
+            const Vec2 d = fromAngle(angle), n{-d.y, d.x};
+            const Vec2 tip = c + d * (radius * 2.3f), tail = c - d * (radius * 2.3f);
+            r.line(c - p.velocity * 3.0f, c, radius * 0.7f, rgb(0x8A6CF0).alpha(0.4f));
+            r.glow(c, radius * 2.8f, rgb(0xB45CE0).alpha(0.55f));
+            r.quad(tip + d * 5.0f, c + n * (radius * 0.9f + 4.0f), tail - d * 5.0f, c - n * (radius * 0.9f + 4.0f), kInk);
+            r.triangle(tip, c + n * (radius * 0.9f), tail, rgb(0xEEF1FF));
+            r.triangle(tip, tail, c - n * (radius * 0.9f), rgb(0x7F8CFF));
             break;
-        case Shot::Anvil:
-            r.glow(c, radius * 2.4f, kFire.alpha(0.5f));
-            r.roundRect({c.x - radius, c.y - radius * 0.6f, radius * 2.0f, radius * 1.2f}, 9.0f, rgb(0x4A3A44));
-            r.rect({c.x - radius * 0.7f, c.y - 4.0f, radius * 1.4f, 8.0f}, kFire);
-            break;
-        case Shot::Orb:
-            r.glow(c, radius * 2.8f, rgb(0xB45CE0).alpha(0.6f));
-            r.ellipse(c, radius, radius, rgb(0x2B1445));
-            r.ring(c, radius, 5.0f, rgb(0xF0A6FF));
-            break;
+        }
+        case Shot::Anvil: drawIngot(r, p, time); break;
+        case Shot::Feather: drawQuill(r, c, radius, angle); break;
     }
 }
 

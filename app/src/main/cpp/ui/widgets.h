@@ -29,4 +29,9 @@ void stat(Renderer& r, std::string_view label, std::string_view value, float x, 
 void stat(Renderer& r, std::string_view label, int value, float x, float y, Align align,
           Color valueColor = theme::kText, TextStyle style = TextStyle::Heading);
 
+// A duration as m:ss, or h:mm:ss from an hour up.
+void clockText(char* out, size_t size, float seconds);
+// A best time saved in milliseconds; --:-- while there is none.
+void bestTimeText(char* out, size_t size, int milliseconds);
+
 }  // namespace ui

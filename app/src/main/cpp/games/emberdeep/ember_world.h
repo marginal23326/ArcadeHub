@@ -1,21 +1,21 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
 #include "core/rng.h"
 
-// The cave of one Emberdeep run, generated from a seed.
+// The mountain of one Emberdeep run, grown from a seed.
 //
-// It is a grid of chunks. Three regions of 8 x 4 chunks are stacked on top of
-// each other, with the Heart below them. Every chunk can be walked through with
-// the starting moves: connected chunks share a doorway at floor height, or a
-// shaft with a ladder of one-way platforms. Only the gates described below need
-// an ability, so a generated map can never be impossible:
-//   region 0 -> 1: a cracked floor      (Stone Slam, found in region 0)
-//   region 1 -> 2: a spectral veil      (Dash, found in region 1)
-//   region 2 -> Heart: a seal           (the three boss embers)
+// Seven lands sprawl in every direction from the middle one: fens to one side,
+// crystal veins to the other, open heights above, drowned halls and the forge
+// below, and the Cold Heart sealed underneath the place where the hero wakes.
+// Where they sit, how their rooms are shaped, how they join and what hides in
+// them changes every run. Difficulty follows distance, but the order does not:
+// there is more than one way to most places, and any three of the four
+// guardians open the Heart.
 
 enum class Tile : uint8_t {
     Air,
@@ -24,14 +24,24 @@ enum class Tile : uint8_t {
     Cracked,   // broken by a slam
     Veil,      // only a dash passes
     Spikes,
-    Door,      // a boss room shutting behind you
+    Door,      // a room shutting behind you
     Seal,      // opens with three embers
+    Water,     // swim in it
+    Updraft,   // warm air that carries the hero up
+    Bounce,    // a puffball; solid, and throws the hero high
+    Fake,      // looks like rock, is not
+    Gate,      // shut until its lever is pulled
 };
 
-enum class Foe : uint8_t { Crawler, Hopper, Flyer, Spitter, Charger, Wisp, Count };
+enum Region : uint8_t { kMoss, kFens, kSky, kCistern, kCrystal, kForge, kHeart, kRegionCount };
 
-// What a chest holds. The last three are powers for the number keys.
-enum class Loot : uint8_t { Perk, Slam, Dash, Vigor, Ward, Hush, Lance };
+enum class Foe : uint8_t { Crawler, Hopper, Flyer, Spitter, Charger, Wisp, Puffcap, Leaper, Diver, Sentry, Count };
+
+// What a chest holds. Ward, Hush and Lance are powers for the number keys.
+enum class Loot : uint8_t { Perk, Slam, Dash, Vigor, Ward, Hush, Lance, Relic, Wick };
+
+// Keepsakes: each run hides a few of these, never all.
+enum class Relic : uint8_t { Thorns, Greed, Ember, Quick, Clover, Shell, Flame, Spring, Quake, Count };
 
 struct Spawn {
     Foe foe;
@@ -42,6 +52,7 @@ struct Spawn {
 struct Chest {
     int16_t x, y;
     Loot loot;
+    uint8_t extra;  // which relic
 };
 
 struct Lantern {
@@ -66,6 +77,42 @@ struct Crack {
     Tile after;  // a broken floor leaves a platform to climb back up
 };
 
+struct Lever {
+    int16_t x, y;
+    std::vector<int> gate;  // tiles that open
+};
+
+// A column of wind: two tiles wide from `x`, rising from a fan that sits in the
+// air row `floor` up to the row `top`.
+struct Draft {
+    int16_t x, top, floor;
+};
+
+// The room hidden behind false rock, bounds inclusive.
+struct Pocket {
+    int16_t x0, y0, x1, y1;
+};
+
+// Spots in the world with something standing on them.
+struct Site {
+    int16_t x, y;
+    uint8_t region;
+};
+
+// Ring the brazier and the room shuts; outlast what comes.
+struct Trial {
+    int16_t x, y;
+    uint8_t region, reward;  // a Relic
+    int room;
+    std::vector<int> doors;
+};
+
+struct Room {
+    uint8_t region = 0;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // tile bounds, exclusive
+    std::vector<int> cells;
+};
+
 struct BossRoom {
     int x = 0, y = 0;  // top left tile of the arena, walls included
     std::vector<int> door;  // tile indices shut during the fight
@@ -77,71 +124,97 @@ class World {
 public:
     static constexpr int kChunkW = 16;
     static constexpr int kChunkH = 10;
-    static constexpr int kCols = 8;
-    static constexpr int kRegionRows = 4;
-    static constexpr int kRegions = 3;
-    static constexpr int kRows = kRegions * kRegionRows + 2;  // plus the Heart
+    static constexpr int kCols = 16;
+    static constexpr int kRows = 14;
     static constexpr int kWidth = kCols * kChunkW;
     static constexpr int kHeight = kRows * kChunkH;
     static constexpr int kChunks = kCols * kRows;
     static constexpr int kArenaW = 2 * kChunkW;
     static constexpr int kArenaH = 2 * kChunkH;
-    static constexpr int kBosses = kRegions + 1;
+    // Bosses 0, 1, 2 and 4 are guardians of a land each; 3 waits in the Heart.
+    static constexpr int kBosses = 5;
+    static constexpr int kFinalBoss = 3;
+    static constexpr int kGuardians = 4;
+    static constexpr int kEmbersNeeded = 3;
+    static int bossRegion(int i) {
+        constexpr int kHome[kBosses] = {kMoss, kCrystal, kForge, kHeart, kSky};
+        return kHome[i];
+    }
 
-    // Chunk link bits.
-    static constexpr uint8_t kLeft = 1, kRight = 2, kUp = 4, kDown = 8;
-
-    void generate(uint32_t seed);
+    // The same seed always grows the same world. Another thread may set `stop`
+    // to give up early, which leaves a world good for nothing but discarding.
+    void generate(uint32_t seed, const std::atomic<bool>* stop = nullptr);
 
     Tile at(int x, int y) const {
         if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return Tile::Rock;
         return tiles_[y * kWidth + x];
     }
     void set(int x, int y, Tile tile) {
-        if (x >= 0 && y >= 0 && x < kWidth && y < kHeight) tiles_[y * kWidth + x] = tile;
+        if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return;
+        tiles_[y * kWidth + x] = tile;
+        shade(x - 2, y - 2, x + 2, y + 2);
     }
-    void setIndex(int index, Tile tile) { tiles_[index] = tile; }
+    void setIndex(int index, Tile tile) { set(index % kWidth, index / kWidth, tile); }
 
-    static int regionOfRow(int chunkRow) { return std::min(chunkRow / kRegionRows, kRegions); }
-    static int regionOfTile(int y) { return regionOfRow(y / kChunkH); }
+    // Which land a tile belongs to.
+    int region(int x, int y) const {
+        x = std::max(0, std::min(x, kWidth - 1));
+        y = std::max(0, std::min(y, kHeight - 1));
+        return region_[y * kWidth + x];
+    }
+    // How far into the rock a tile lies: 0 open or at its face, up to 2.
+    int depth(int x, int y) const {
+        if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return 2;
+        return depth_[y * kWidth + x];
+    }
     static int chunkAt(float x, float y);
+    int roomOf(int chunk) const { return roomOf_[chunk]; }  // -1 for solid rock
+    const std::vector<Room>& rooms() const { return rooms_; }
 
     const std::vector<Spawn>& spawns(int chunk) const { return spawns_[chunk]; }
     const std::vector<Chest>& chests() const { return chests_; }
     const std::vector<Lantern>& lanterns() const { return lanterns_; }
     const std::vector<Vent>& vents() const { return vents_; }
+    const std::vector<Draft>& drafts() const { return drafts_; }
     const BossRoom& boss(int i) const { return bosses_[i]; }
     const std::vector<Crack>& cracks() const { return cracks_; }
+    const std::vector<Lever>& levers() const { return levers_; }
+    const std::vector<std::vector<int>>& secrets() const { return secrets_; }
+    const std::vector<Pocket>& pockets() const { return pockets_; }  // one per secret
+    const std::vector<Site>& waystones() const { return waystones_; }
+    const std::vector<Site>& mapmakers() const { return mapmakers_; }
+    const std::vector<Site>& landmarks() const { return landmarks_; }
+    const std::vector<Trial>& trials() const { return trials_; }
     const std::vector<int>& seal() const { return seal_; }
-    uint8_t links(int chunk) const { return links_[chunk]; }
+    int wickCount() const { return wicks_; }
 
     float startX() const { return startX_; }
     float startY() const { return startY_; }
+    int repairs() const { return repairs_; }  // platforms the prover had to add
+    int attempts() const { return attempts_; }
+    int unproven() const { return unproven_; }
 
 private:
-    struct Gate { int chunk, side; };  // side of the door into the gate room
-    Gate buildRegion(int region, int entryColumn, Rng& rng);
-    void buildGate(int region, Gate gate, Rng& rng);
-    void buildHeart(int column);
-    void carveChunk(int chunk);
-    void connect(int a, int b, bool open, Rng& rng);
-    void buildLadder(int x, int top, Rng& rng);
-    void buildArena(int index, int column, int row);
-    void decorate(int chunk, Rng& rng);
-    void addSpawns(int chunk, int region, Rng& rng);
-    // After everything else: it needs the finished cave.
-    void placeVents(Rng& rng);
-    void fill(int x, int y, int w, int h, Tile tile);
+    friend class WorldBuilder;
+    void shade(int x0, int y0, int x1, int y1);
 
     std::vector<Tile> tiles_;
+    std::vector<uint8_t> region_, depth_;
     std::vector<Spawn> spawns_[kChunks];
+    std::vector<Room> rooms_;
+    int16_t roomOf_[kChunks] = {};
     std::vector<Chest> chests_;
     std::vector<Lantern> lanterns_;
     std::vector<Vent> vents_;
-    int lastLadder_ = 0;
+    std::vector<Draft> drafts_;
     std::vector<Crack> cracks_;
+    std::vector<Lever> levers_;
+    std::vector<std::vector<int>> secrets_;
+    std::vector<Pocket> pockets_;
+    std::vector<Site> waystones_, mapmakers_, landmarks_;
+    std::vector<Trial> trials_;
     std::vector<int> seal_;
     BossRoom bosses_[kBosses];
-    uint8_t links_[kChunks] = {};
+    int wicks_ = 0, repairs_ = 0, attempts_ = 0, unproven_ = 0;
     float startX_ = 0.0f, startY_ = 0.0f;
 };

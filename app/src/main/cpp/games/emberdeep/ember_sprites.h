@@ -9,7 +9,7 @@ namespace ember {
 
 enum class Sprite {
     Leaf, Tuft, Reed, Fern, Bloom, Bell, Vine, Moss, Clump, Cap, Bramble, Thorns,
-    Crystal, Rock, Roots, Chain, Cracks, Tendril, Canopy, Column, Shaft, Drop,
+    Crystal, Rock, Roots, Chain, Cracks, Tendril, Column, Shaft, Drop,
     Flame, Gear, Lava,
     Count
 };

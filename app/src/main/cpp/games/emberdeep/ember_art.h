@@ -52,10 +52,26 @@ struct HeroPose {
     bool ghost = false;    // only the shape a dash leaves behind
 };
 void drawHero(Renderer& r, Vec2 feet, const HeroPose& pose, float time);
+// The double jump's feathered wings, `age` seconds after the leap; draw behind the hero.
+constexpr float kWingLife = 0.6f;
+void drawWings(Renderer& r, Vec2 middle, float age);
+// The moth wing that holds a glide, `open` from 0 to 1; draw over the hero.
+void drawGlider(Renderer& r, Vec2 feet, float open, float tilt, float time);
 void drawFoe(Renderer& r, const Enemy& enemy, int region, float time);
 // `hero` and `floor` are in tiles: where the eyes turn and where debris lands.
 void drawBoss(Renderer& r, const Boss& boss, Vec2 hero, float floor, float time);
 void drawHazard(Renderer& r, const Hazard& hazard, float time);
+// What each guardian bleeds: sap, light, slag, shadow, dust.
+inline constexpr uint32_t kBossBlood[] = {0x9FE02A, 0xC98BFF, 0xFF8A2A, 0xD0143C, 0xD8D2F0};
+void drawBrambleHazard(Renderer& r, const Hazard& hazard, float time);
+void drawSnufferHazard(Renderer& r, const Hazard& hazard, float time);  // the last one's own
+void drawPrismHazard(Renderer& r, const Hazard& hazard, float time);  // the Warden's beams and crystal
+void drawForgeHazard(Renderer& r, const Hazard& hazard, float time);  // the Colossus's saws and breath
+void drawFissure(Renderer& r, const Hazard& hazard, float time);      // under its hammerfall
+void drawIngot(Renderer& r, const Projectile& shot, float time);      // from its stacks
+void drawQuill(Renderer& r, Vec2 middle, float radius, float angle);  // the Gale Moth's
+void drawArc(Renderer& r, const Hazard& hazard, float time);
+void drawGrit(Renderer& r, const Hazard& hazard, float time);  // a Wave with `angle` set
 void drawProjectile(Renderer& r, const Projectile& shot, float time);
 void drawPickup(Renderer& r, const Pickup& pickup, float time);
 

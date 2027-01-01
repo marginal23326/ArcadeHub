@@ -351,18 +351,6 @@ Canvas paint(Sprite id) {
             }
             return c;
         }
-        case Sprite::Canopy: {  // hangs from its flat top
-            Canvas c(224, 112);
-            c.polygon({{4, 0}, {220, 0}, {200, 26}, {150, 40}, {96, 30}, {44, 46}, {18, 22}}, 0.62f);
-            for (int i = 0; i < 230; ++i) {
-                const float x = n.range(12.0f, 212.0f);
-                const float droop = 40.0f + 30.0f * std::sin(x * 0.043f) * std::sin(x * 0.017f + 1.0f);
-                const float y = n.next() * droop;
-                c.leaf({x, y}, kPi * 0.5f + n.range(-1.1f, 1.1f), n.range(16.0f, 28.0f), n.range(10.0f, 15.0f),
-                       saturate(0.62f + y / 180.0f + n.range(-0.1f, 0.12f)));
-            }
-            return c;
-        }
         case Sprite::Column: {
             Canvas c(72, 200);
             std::vector<Vec2> left, right;

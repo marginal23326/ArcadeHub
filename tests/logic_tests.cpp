@@ -2,7 +2,8 @@
 //
 //   c++ -std=c++17 -Iapp/src/main/cpp tests/logic_tests.cpp
 //       app/src/main/cpp/games/*/*_game.cpp app/src/main/cpp/games/snake/snake_maps.cpp
-//       app/src/main/cpp/games/emberdeep/ember_{world,combat,boss}.cpp
+//       app/src/main/cpp/games/emberdeep/ember_{world,reach,combat,boss}.cpp
+//       app/src/main/cpp/games/emberdeep/{game,worldgen}/*.cpp
 //       app/src/main/cpp/games/snake/ai/*.cpp app/src/main/cpp/storage/save_data.cpp
 //       -o logic_tests && ./logic_tests
 
@@ -457,6 +458,10 @@ static void testEmberdeep() {
         CHECK(game.world().chests().size() <= 64);
         CHECK(game.world().cracks().size() <= 64);
         CHECK(game.world().lanterns().size() <= 32);
+        CHECK(game.world().waystones().size() <= 32);
+        CHECK(game.world().mapmakers().size() <= 32);
+        CHECK(game.world().trials().size() <= 32);
+        CHECK(game.world().unproven() == 0);  // everything placed can be walked to
     }
 
     // Stand about for a while, then check a save brings the same run back.
@@ -471,6 +476,12 @@ static void testEmberdeep() {
     CHECK(loaded.glim() == game.glim());
     CHECK(loaded.maxHp() == game.maxHp());
     CHECK(loaded.world().chests().size() == game.world().chests().size());
+    // Only the seed is saved, so it has to grow the very same mountain again.
+    int differing = 0;
+    for (int y = 0; y < World::kHeight; ++y) {
+        for (int x = 0; x < World::kWidth; ++x) differing += loaded.world().at(x, y) != game.world().at(x, y);
+    }
+    CHECK(differing == 0);
     EmberGame::clearSave(save);
     CHECK(!EmberGame::hasSave(save));
 }

@@ -39,7 +39,7 @@ protected:
     void pause();
     void finishRun(bool sting = true);  // ends the run and records the score
     int best() const { return app_.save().get(bestKey()); }
-    void commitBest();
+    virtual void commitBest();  // keeps score() if it beats the saved best
 
     // Jolts whatever is drawn next by up to `reach * amount` on each axis.
     void shakeScreen(Renderer& r, float reach, float amount);

@@ -394,6 +394,16 @@ void drawAbilityIcon(Renderer& r, Ability ability, Vec2 c, float size, float tim
             p.arrow(-0.66f, 0.6f, -0.66f, -0.72f, 0.2f, kWhite);
             p.you(0.02f, 0.08f, 1.02f, time);
             break;
+        case kGlide:  // you, drifting down under a moth's wing
+            p.quad(-1.0f, -0.42f, -0.4f, -0.94f, 0.4f, -0.94f, 1.0f, -0.42f, rgb(0xCFE6F2));
+            p.dot(-0.5f, -0.64f, 0.13f, rgb(0x3C5480));
+            p.dot(0.5f, -0.64f, 0.13f, rgb(0x3C5480));
+            p.line(-0.9f, -0.42f, -0.2f, 0.12f, 0.06f, kBrass);
+            p.line(0.9f, -0.42f, 0.2f, 0.12f, 0.06f, kBrass);
+            p.you(0.0f, 0.28f, 0.92f, time);
+            p.line(-0.7f, 0.5f, -0.7f, 0.86f, 0.08f, kGlim);
+            p.line(0.7f, 0.5f, 0.7f, 0.86f, 0.08f, kGlim);
+            break;
     }
 }
 
@@ -406,6 +416,86 @@ void drawLootIcon(Renderer& r, Loot loot, Vec2 c, float size, float time) {
         case Loot::Ward: drawArtIcon(r, Art::Ward, c, size, time); break;
         case Loot::Hush: drawArtIcon(r, Art::Hush, c, size, time); break;
         case Loot::Lance: drawArtIcon(r, Art::Lance, c, size, time); break;
+        case Loot::Relic: {  // a keepsake, not yet known
+            const Pen p = pen(r, c, size);
+            p.star(0.0f, 0.0f, 0.9f, 0.42f, 6, time * 0.6f, rgb(0xFFD36B));
+            p.dot(0.0f, 0.0f, 0.26f, kWhite);
+            break;
+        }
+        case Loot::Wick: drawWickIcon(r, c, size, time); break;
+    }
+}
+
+// A little lost flame.
+void drawWickIcon(Renderer& r, Vec2 c, float size, float time) {
+    const Pen p = pen(r, c, size);
+    p.box(-0.34f, 0.12f, 0.68f, 0.66f, 0.2f, kWax);
+    p.dot(-0.13f, 0.38f, 0.08f, kInk);
+    p.dot(0.13f, 0.38f, 0.08f, kInk);
+    drawFlame(r, p.at(0.0f, 0.14f), size * 0.34f, time, kFire, kFireHot);
+}
+
+void drawRelicIcon(Renderer& r, Relic relic, Vec2 c, float size, float time) {
+    const Pen p = pen(r, c, size);
+    switch (relic) {
+        case Relic::Thorns:
+            p.box(-0.8f, 0.2f, 1.6f, 0.42f, 0.16f, rgb(0x6B7A2C));
+            for (int i = 0; i < 5; ++i) {
+                const float x = -0.64f + i * 0.32f;
+                p.tri(x - 0.17f, 0.26f, x, i % 2 ? -0.42f : -0.82f, x + 0.17f, 0.26f, rgb(0xA6C04A));
+                p.dot(x, i % 2 ? -0.38f : -0.76f, 0.09f, rgb(0xFF5C74));
+            }
+            break;
+        case Relic::Greed:
+            p.dot(-0.3f, 0.3f, 0.46f, rgb(0x9BD35A));
+            p.dot(0.14f, 0.42f, 0.34f, rgb(0x86BC48));
+            p.dot(-0.42f, 0.16f, 0.09f, kInk);
+            for (float x : {0.34f, 0.62f}) p.quad(x, -0.8f + x * 0.4f, x + 0.26f, -0.4f + x * 0.4f, x, x * 0.4f, x - 0.26f,
+                                                  -0.4f + x * 0.4f, kGlim);
+            break;
+        case Relic::Ember:
+            r.glow(c, size * 0.6f, rgb(0xFF7A45).alpha(0.7f));
+            p.quad(-0.6f, 0.0f, 0.0f, -0.4f, 0.64f, 0.1f, 0.1f, 0.74f, rgb(0x4A2A20));
+            p.line(-0.3f, 0.1f, 0.3f, 0.36f, 0.12f, kFireHot);
+            drawFlame(r, p.at(0.0f, -0.1f), size * 0.36f, time, kFire, kFireHot);
+            break;
+        case Relic::Quick:
+            p.tri(-0.95f, 0.72f, 0.1f, -0.42f, 0.42f, 0.06f, rgb(0x86E6FF));
+            p.tri(-0.9f, 0.14f, 0.0f, -0.4f, 0.14f, -0.16f, rgb(0x9B7CFF));
+            p.star(0.34f, -0.3f, 0.6f, 0.3f, 5, -kPi * 0.5f, kWhite);
+            break;
+        case Relic::Clover:
+            p.line(0.0f, 0.1f, 0.22f, 0.9f, 0.13f, kGreen);
+            for (int i = 0; i < 4; ++i) {
+                const Vec2 d = fromAngle(i * kPi * 0.5f + kPi * 0.25f);
+                p.dot(d.x * 0.38f, d.y * 0.38f - 0.08f, 0.34f, kGreen);
+                p.dot(d.x * 0.44f, d.y * 0.44f - 0.08f, 0.12f, rgb(0xA6F0B0));
+            }
+            break;
+        case Relic::Shell:
+            p.dot(0.0f, 0.0f, 0.82f, rgb(0xC98A5A));
+            p.dot(0.1f, 0.06f, 0.58f, rgb(0xE8B98A));
+            p.dot(0.16f, 0.1f, 0.34f, rgb(0xC98A5A));
+            p.dot(0.2f, 0.14f, 0.14f, rgb(0xFFE6C8));
+            break;
+        case Relic::Flame:
+            p.line(-0.7f, 0.7f, 0.5f, -0.5f, 0.2f, kSteel);
+            p.tri(0.36f, -0.64f, 0.86f, -0.86f, 0.64f, -0.36f, kSteel);
+            p.line(-0.72f, 0.24f, -0.24f, 0.72f, 0.14f, kBrass);
+            drawFlame(r, p.at(0.3f, -0.24f), size * 0.3f, time, kFire, kFireHot);
+            break;
+        case Relic::Spring:
+            for (int i = 0; i < 4; ++i) p.line(-0.5f, 0.62f - i * 0.3f, 0.5f, 0.42f - i * 0.3f, 0.13f, kSteelDark);
+            p.box(-0.64f, 0.66f, 1.28f, 0.24f, 0.08f, kBrass);
+            p.arrow(0.0f, -0.2f, 0.0f, -0.96f, 0.16f, kGlim);
+            break;
+        case Relic::Quake:
+            p.quad(-0.62f, -0.5f, 0.5f, -0.72f, 0.82f, 0.28f, -0.3f, 0.5f, kStone);
+            p.line(0.0f, -0.6f, -0.16f, -0.1f, 0.07f, kInk);
+            p.line(-0.16f, -0.1f, 0.2f, 0.4f, 0.07f, kInk);
+            for (float side : {-1.0f, 1.0f}) p.line(side * 0.3f, 0.72f, side * 0.95f, 0.72f, 0.12f, kFireHot);
+            break;
+        case Relic::Count: break;
     }
 }
 
